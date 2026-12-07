@@ -14,3 +14,6 @@ gdt_flush:
     jmp 0x08:.flush   ; code segment far jump; ts is required idc
 .flush:
     ret
+
+; no executable stack, keeps ld quiet on modern binutils
+section .note.GNU-stack noalloc noexec nowrite progbits

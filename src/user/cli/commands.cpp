@@ -15,8 +15,13 @@
 #include "fs/config.hpp"
 #include "kernel/scheduler.hpp"
 #include "kernel/memory.hpp"
+#include "kernel/log.hpp"
 #include "arch/i386/timer.hpp"
 #include "drivers/input/keyboard.hpp"
+#include "drivers/rtc/rtc.hpp"
+#include "drivers/serial/serial.hpp"
+#include "rust/zilos_rust.hpp"
+#include "utils/version.hpp"
 
 extern uint32_t system_ram_mb;
 
@@ -49,9 +54,8 @@ void Commands::itoa(size_t value, char* str, int base) {
 }
 
 void Commands::sleep(uint32_t ms) {
-    for (uint32_t i = 0; i < ms * 100000; i++) {
-        asm volatile("nop");
-    }
+    // real milliseconds now (the old nop loop was a fake delay)
+    Timer::sleep_ms(ms);
 }
 
 // execute: main dispatcher for cli commands idc about efficiency here lol
@@ -113,7 +117,7 @@ void Commands::execute(const char* cmd, const char* args) {
     } else if (strcmp(cmd, "lscpu")) {
         cmd_cpu();
     } else if (strcmp(cmd, "hostname")) {
-        cmd_hostname();
+        cmd_hostname(args);
     } else if (strcmp(cmd, "uptime")) {
         cmd_uptime();
     } else if (strcmp(cmd, "sleep")) {
@@ -140,6 +144,12 @@ void Commands::execute(const char* cmd, const char* args) {
         cmd_vmstat();
     } else if (strcmp(cmd, "debug")) {
         cmd_debug(args);
+    } else if (strcmp(cmd, "rust")) {
+        cmd_rust(args);
+    } else if (strcmp(cmd, "bench")) {
+        cmd_bench(args);
+    } else if (strcmp(cmd, "crc")) {
+        cmd_crc(args);
     } else {
         VGA::print("Unknown command: ");
         VGA::println(cmd);
@@ -188,19 +198,45 @@ void Commands::cmd_help() {
     VGA::println("  kill <pid>   - Terminate a process");
     VGA::println("  sysinfo      - Detailed system information");
     VGA::println("  vmstat       - Virtual memory statistics");
+    VGA::println("  -- Rust core (linked into the kernel) --");
+    VGA::println("  rust         - Rust version + runtime self test");
+    VGA::println("  bench [n]    - Rust compute benchmark");
+    VGA::println("  crc [file]   - Rust CRC32/FNV-1a hashing");
+    VGA::println("  -- Shell --");
+    VGA::println("  Tab          - Complete a command name");
+    VGA::println("  Up/Down      - Command history");
+    VGA::println("  Ctrl+L       - Redraw screen, Ctrl+C - cancel line");
+    VGA::println("  Shift+PgUp/PgDn - Scrollback buffer");
 }
 
 void Commands::cmd_clear() { VGA::clear(); }
 void Commands::cmd_echo(const char* args) { VGA::println(args ? args : ""); }
 void Commands::cmd_about() {
-    VGA::println("ZilOS v1.1 - Network Edition");
-    VGA::println("A pure CLI operating system with TCP/IP.");
+    VGA::print("ZilOS ");
+    VGA::print(ZILOS_VERSION_FULL);
+    VGA::println(" - Network Edition");
+    VGA::println("A pure CLI operating system with TCP/IP and a Rust core.");
     VGA::println("Created for Zill.");
 }
 
 void Commands::cmd_date() {
-    VGA::println("Sun Apr 03 06:00:00 UTC 2026");
-    VGA::println("(RTC hook not implemented yet)");
+    DateTime dt;
+    if (RTC::read(&dt) && dt.valid) {
+        char stamp[32];
+        RTC::format(dt, stamp);
+        char buf[8];
+        itoa(dt.year, buf, 10);
+        VGA::println(stamp);
+        VGA::print("(CMOS RTC read, year ");
+        VGA::print(buf);
+        VGA::println(")");
+    } else {
+        VGA::print("RTC unavailable, uptime is ");
+        char buf[16];
+        itoa(Timer::uptime_seconds(), buf, 10);
+        VGA::print(buf);
+        VGA::println("s of wall-clock time elapsed.");
+    }
 }
 
 void Commands::cmd_pwd() {
@@ -208,31 +244,64 @@ void Commands::cmd_pwd() {
 }
 
 void Commands::cmd_uname() {
-    VGA::println("ZilOS v1.1-generic i386");
+    VGA::print("ZilOS ");
+    VGA::print(ZILOS_VERSION);
+    VGA::print("-generic ");
+    VGA::println(ZILOS_ARCH);
 }
 
 void Commands::cmd_whoami() {
     VGA::println(Config::get_username());
 }
 
-void Commands::cmd_hostname() {
-    VGA::println("zilos-core");
+void Commands::cmd_hostname(const char* args) {
+    if (args && args[0]) {
+        Config::set_hostname(args);
+        Config::save();
+        VGA::print("Hostname set to: ");
+        VGA::println(Config::get_hostname());
+        return;
+    }
+    VGA::println(Config::get_hostname());
 }
 
 void Commands::cmd_uptime() {
-    VGA::println("Uptime: Unknown (PIT/RTC driver missing)");
-    VGA::println("Load average: 0.00, 0.00, 0.00");
+    uint32_t seconds = Timer::uptime_seconds();
+    uint32_t hours = seconds / 3600;
+    uint32_t minutes = (seconds % 3600) / 60;
+    uint32_t secs = seconds % 60;
+
+    char buf[16];
+    VGA::print("Uptime: ");
+    itoa(hours, buf, 10); VGA::print(buf); VGA::print("h ");
+    itoa(minutes, buf, 10); VGA::print(buf); VGA::print("m ");
+    itoa(secs, buf, 10); VGA::print(buf); VGA::println("s");
+
+    VGA::print("Ticks : ");
+    itoa(Timer::get_ticks(), buf, 10);
+    VGA::print(buf);
+    VGA::print(" at ");
+    itoa(Timer::get_frequency(), buf, 10);
+    VGA::print(buf);
+    VGA::println(" Hz");
+
+    uint32_t count = get_task_count();
+    uint32_t runnable = 0;
+    PCB* tasks = get_all_tasks();
+    for (uint32_t i = 0; i < count; i++) {
+        if (tasks[i].state == TASK_RUNNING || tasks[i].state == TASK_READY) runnable++;
+    }
+    VGA::print("Load   : ");
+    itoa(runnable, buf, 10);
+    VGA::print(buf);
+    VGA::print(" runnable / ");
+    itoa(count, buf, 10);
+    VGA::print(buf);
+    VGA::println(" tasks");
 }
 
 void Commands::cmd_dmesg() {
-    VGA::println("[0.000000] ZilOS v1.1 CLI Kernel Booting");
-    VGA::println("[0.000000] Initializing GDT... OK");
-    VGA::println("[0.000000] Initializing IDT... OK");
-    VGA::println("[0.000000] Initializing VGA... OK");
-    VGA::println("[0.010200] Keyboard Controller Enabled");
-    if (ATA::is_present()) VGA::println("[0.045000] ATA PIO Drive Detected");
-    VGA::println("[0.050000] VFS Ramdisk initialized");
-    VGA::println("[0.080000] Network Stack Booted");
+    Log::dump();
 }
 
 void Commands::cmd_sleep_cmd(const char* args) {
@@ -389,11 +458,28 @@ void Commands::cmd_cpu() {
 void Commands::cmd_memory() {
     char buf[16];
     itoa(system_ram_mb, buf, 10);
-    
+
     VGA::println("RAM Information (Read via GRUB Multiboot):");
     VGA::print("Total Physical Memory : ");
     VGA::print(buf);
     VGA::println(" MB");
+
+    VGA::print("Tracked by PMM        : ");
+    itoa(Memory::PMM::get_tracked_bytes() / (1024 * 1024), buf, 10);
+    VGA::print(buf);
+    VGA::println(" MB");
+
+    VGA::print("Page frames           : ");
+    itoa(Memory::PMM::get_total_frames(), buf, 10);
+    VGA::print(buf); VGA::print(" total / ");
+    itoa(Memory::PMM::get_free_frames(), buf, 10);
+    VGA::print(buf); VGA::println(" free");
+
+    VGA::print("Kernel heap           : ");
+    itoa(Memory::Heap::get_used(), buf, 10);
+    VGA::print(buf); VGA::print(" bytes used / ");
+    itoa(Memory::Heap::get_free(), buf, 10);
+    VGA::print(buf); VGA::println(" bytes free");
 }
 
 void Commands::cmd_storage() {
@@ -495,6 +581,7 @@ void Commands::cmd_net(const char* args) {
                     parse_config_line(lineBuf, "ip=", net_config.ip);
                     parse_config_line(lineBuf, "gateway=", net_config.gateway);
                     parse_config_line(lineBuf, "subnet=", net_config.subnet);
+                    parse_config_line(lineBuf, "dns=", net_config.dns);
                 }
                 pos = 0;
                 if (c == '\r' && f->content[i] == '\n') i++; // skip crlf
@@ -511,7 +598,13 @@ void Commands::cmd_net(const char* args) {
                 VGA::println("DHCP Apply Failed.");
             }
         } else {
-            VGA::println("Static IP configuration applied.");
+            // static config: a DNS server is only useful if we actually have one
+            if (net_config.dns[0] == 0 && net_config.dns[1] == 0 &&
+                net_config.dns[2] == 0 && net_config.dns[3] == 0) {
+                VGA::println("Static IP configuration applied (no dns= entry, DNS disabled).");
+            } else {
+                VGA::println("Static IP configuration applied.");
+            }
             net_config.configured = true;
         }
     } else {
@@ -628,18 +721,27 @@ void Commands::cmd_wget(const char* args) {
 
     int i = 0;
     int u = 0;
-    while (args[i] && args[i] != ' ') {
+    while (args[i] && args[i] != ' ' && u < (int)sizeof(url) - 1) {
         url[u++] = args[i++];
     }
     url[u] = '\0';
 
+    // skip to the next token even if the url was truncated, so we don't read
+    // garbage as a filename
+    while (args[i] && args[i] != ' ') i++;
+
     if (args[i] == ' ') {
         i++;
         int f = 0;
-        while (args[i]) {
+        while (args[i] && f < (int)sizeof(filename) - 1) {
             filename[f++] = args[i++];
         }
         filename[f] = '\0';
+    }
+
+    if (args[i]) {
+        VGA::println("Error: filename too long (max 31 chars)");
+        return;
     }
 
     if (!url[0] || !filename[0]) {
@@ -818,25 +920,40 @@ void Commands::cmd_top() {
 
 void Commands::cmd_kill(const char* args) {
     if (!args[0]) { VGA::println("Usage: kill <pid>"); return; }
-    
-    uint32_t pid = 0;
-    while (*args >= '0' && *args <= '9') {
-        pid = pid * 10 + (*args - '0');
-        args++;
+
+    // keep a copy: the old version advanced `args` and then printed nothing
+    char pid_str[16];
+    int len = 0;
+    while (args[len] && args[len] != ' ' && len < 15) {
+        pid_str[len] = args[len];
+        len++;
     }
-    
+    pid_str[len] = '\0';
+
+    uint32_t pid = 0;
+    const char* p = args;
+    while (*p >= '0' && *p <= '9') {
+        pid = pid * 10 + (uint32_t)(*p - '0');
+        p++;
+    }
+
+    if (len == 0 || p == args) {
+        VGA::println("Usage: kill <pid>");
+        return;
+    }
+
     if (pid == 1) {
         VGA::println("Error: Cannot kill init process");
         return;
     }
-    
+
     if (kill_task(pid)) {
         VGA::print("Process ");
-        VGA::print(args);
+        VGA::print(pid_str);
         VGA::println(" killed");
     } else {
         VGA::print("Error: Process ");
-        VGA::print(args);
+        VGA::print(pid_str);
         VGA::println(" not found");
     }
 }
@@ -846,7 +963,7 @@ void Commands::cmd_sysinfo() {
     VGA::println("");
     
     VGA::println("ZilOS Kernel Information:");
-    VGA::print("  Version    : "); VGA::println("v1.1-stable");
+    VGA::print("  Version    : "); VGA::println(ZILOS_VERSION_FULL);
     VGA::print("  Build Date : "); VGA::println(__DATE__);
     VGA::print("  Architecture: "); VGA::println("i386 (32-bit)");
     VGA::print("  Compiler   : "); VGA::println("GCC");
@@ -875,7 +992,22 @@ void Commands::cmd_sysinfo() {
     
     VGA::print("  Timer      : ");
     VGA::println("PIT (Programmable Interval Timer)");
-    
+
+    VGA::print("  Serial     : ");
+    if (Serial::is_ready()) {
+        VGA::print("COM1 @ 38400 8N1, loopback ");
+        VGA::println(Serial::loopback_ok() ? "OK" : "unsupported");
+    } else {
+        VGA::println("not initialized");
+    }
+
+    VGA::print("  RTC        : ");
+    DateTime dt;
+    VGA::println(RTC::read(&dt) ? "CMOS clock readable" : "not readable");
+
+    VGA::print("  Rust core  : ");
+    VGA::println(zilos_rust_available() ? zilos_rust_version() : "not linked (C++ stub)");
+
     VGA::println("");
     VGA::println("Kernel Statistics:");
     VGA::print("  PMM Frames : ");
@@ -884,7 +1016,7 @@ void Commands::cmd_sysinfo() {
     itoa(Memory::PMM::get_free_frames(), buf, 10);
     VGA::print(buf); VGA::print(" free, ");
     itoa(Memory::PMM::get_used_frames(), buf, 10);
-    VGA::println(buf); VGA::print("                   used");
+    VGA::print(buf); VGA::println(" used");
     
     VGA::print("  Heap       : ");
     itoa(Memory::Heap::get_used(), buf, 10);
@@ -1036,4 +1168,70 @@ void Commands::cmd_debug(const char* args) {
     }
     
     VGA::println("Usage: debug [status|tasks|test]");
+}
+
+// --- tab completion --------------------------------------------------------
+
+static const char* const command_names[] = {
+    "help", "clear", "echo", "about", "ls", "mkdir", "cat", "rm", "touch", "pwd",
+    "install", "save", "edit", "cpu", "lscpu", "memory", "free", "storage", "df",
+    "ifconfig", "ping", "dns", "wget", "net", "reboot", "shutdown", "poweroff",
+    "halt", "whoami", "id", "uname", "date", "hostname", "uptime", "dmesg",
+    "sleep", "sync", "ps", "top", "kill", "sysinfo", "vmstat", "debug",
+    "rust", "bench", "crc", 0
+};
+
+// complete: single match fills the rest in, several matches get listed
+void Commands::complete(char* buffer, size_t* pos) {
+    if (!buffer || !pos || *pos == 0) return;
+
+    // only complete the command word, not the arguments
+    for (size_t i = 0; i < *pos; i++) {
+        if (buffer[i] == ' ') return;
+    }
+
+    const char* match = 0;
+    uint32_t matches = 0;
+    for (int i = 0; command_names[i]; i++) {
+        const char* name = command_names[i];
+        size_t j = 0;
+        while (j < *pos && name[j] && name[j] == buffer[j]) j++;
+        if (j == *pos) {
+            match = name;
+            matches++;
+        }
+    }
+
+    if (matches == 0) return;
+
+    if (matches > 1) {
+        VGA::println("");
+        for (int i = 0; command_names[i]; i++) {
+            const char* name = command_names[i];
+            size_t j = 0;
+            while (j < *pos && name[j] && name[j] == buffer[j]) j++;
+            if (j == *pos) {
+                VGA::print(name);
+                VGA::print("  ");
+            }
+        }
+        VGA::println("");
+        return;
+    }
+
+    size_t len = 0;
+    while (match[len]) len++;
+    for (size_t i = *pos; i < len; i++) {
+        buffer[i] = match[i];
+        VGA::putchar(match[i]);
+    }
+    if (len < 250) {
+        buffer[len] = ' ';
+        buffer[len + 1] = '\0';
+        VGA::putchar(' ');
+        *pos = len + 1;
+    } else {
+        buffer[len] = '\0';
+        *pos = len;
+    }
 }

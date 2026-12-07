@@ -9,6 +9,8 @@
 #include "drivers/storage/ata.hpp"
 #include "drivers/input/keyboard.hpp"
 #include "drivers/net/rtl8139.hpp"
+#include "drivers/serial/serial.hpp"
+#include "drivers/rtc/rtc.hpp"
 #include "drivers/video/vga.hpp"
 
 // hal, fs & net
@@ -27,33 +29,99 @@
 
 #include "kernel/scheduler.hpp"
 #include "kernel/memory.hpp"
+#include "kernel/log.hpp"
+#include "rust/zilos_rust.hpp"
+
+#include "utils/version.hpp"
 
 uint32_t system_ram_mb = 64;
 
+// kernel_end comes from linker.ld - everything below it belongs to the kernel
+extern "C" uint32_t kernel_end;
+
+static int append_str(char* dst, int pos, const char* src) {
+    for (int i = 0; src[i] && pos < 78; i++) dst[pos++] = src[i];
+    dst[pos] = '\0';
+    return pos;
+}
+
+static bool cmdline_has(const char* cmdline, const char* needle) {
+    if (!cmdline || !needle) return false;
+    for (uint32_t i = 0; cmdline[i]; i++) {
+        uint32_t j = 0;
+        while (needle[j] && cmdline[i + j] == needle[j]) j++;
+        if (!needle[j]) return true;
+    }
+    return false;
+}
+
 extern "C" void kernel_main(uint32_t magic, multiboot_info* mbd) {
+    bool autoinstall = false;
+    const char* cmdline = 0;
+
     if (magic == MULTIBOOT_BOOTLOADER_MAGIC) {
         system_ram_mb = (mbd->mem_lower + mbd->mem_upper) / 1024;
+        if (mbd->flags & (1u << 2)) {
+            cmdline = (const char*)mbd->cmdline;
+            autoinstall = cmdline_has(cmdline, "autoinstall");
+        }
     }
-    
+    if (system_ram_mb < 8) system_ram_mb = 8; // guard against a bogus multiboot map
+
     GDT::initialize();
     IDT::initialize();
-    VGA::initialize(); 
-    
-    VGA::println("ZilOS v1.1 - CLI Kernel");
-    VGA::println("GDT and IDT active.");
-    
+    VGA::initialize();
+
+    // bring up the serial port first so the whole boot log is captured
+    Serial::initialize(Serial::COM1);
+    Log::initialize();
+
+    char banner[80];
+    int p = append_str(banner, 0, "ZilOS ");
+    p = append_str(banner, p, ZILOS_VERSION_FULL);
+    p = append_str(banner, p, " booting (i386, ");
+    char ram_buf[16];
+    VGA::itoa(system_ram_mb, ram_buf, 10);
+    p = append_str(banner, p, ram_buf);
+    append_str(banner, p, " MB)");
+
+    VGA::println(banner);
+    Log::add(banner);
+
     Keyboard::initialize();
-    
+    Timer::initialize(100); // PIT before anything wants to sleep
+    RTC::initialize();
+    Log::add("GDT+IDT loaded, keyboard ready, PIT at 100 Hz");
+
     static ATA ata_driver;
+    bool have_disk = false;
     if (ATA::init()) {
         HAL::set_block_device(&ata_driver);
+        have_disk = true;
         VGA::println("ATA: Drive detected and registered to HAL.");
+        Log::add("ATA drive detected, registered to HAL");
+    } else {
+        VGA::println("ATA: No drive detected (CD-ROM / live boot).");
+        Log::add("no ATA drive found");
     }
-    
+
     VFS::init();
     Config::init();
     ARP::init();
     TCP::init();
+    Log::add("VFS + config loaded");
+
+    DateTime now;
+    if (RTC::read(&now)) {
+        char stamp[32];
+        RTC::format(now, stamp);
+        VGA::print("RTC: ");
+        VGA::println(stamp);
+        Log::add("RTC clock read OK");
+    } else {
+        VGA::println("RTC: clock read failed, timestamps limited to uptime.");
+        Log::add("RTC clock read FAILED");
+    }
 
     VGA::println("Initializing networking hardware...");
     if (RTL8139::init()) {
@@ -61,30 +129,86 @@ extern "C" void kernel_main(uint32_t magic, multiboot_info* mbd) {
         RTL8139::get_mac(mac);
         net_memcpy(net_config.mac, mac, 6);
         VGA::println("NIC: RTL8139 ready.");
+        Log::add("RTL8139 NIC ready");
+    } else {
+        VGA::println("NIC: no RTL8139 found.");
+        Log::add("no RTL8139 NIC found");
     }
-    
+
     asm volatile("sti");
-    
-    for (uint32_t i = 0; i < 50000000; i++) asm volatile("nop");
+
+    // old build burned 50 million nops here (multi second hang on real hw).
+    // A real 150 ms PIT wait does the same job.
+    Timer::sleep_ms(150);
 
     if (!Config::is_installed()) {
-        VGA::clear();
-        Installer::run();
-        Config::init();
+        if (have_disk) {
+            VGA::clear();
+            if (autoinstall) {
+                Log::add("running unattended installer (autoinstall=1)");
+                Installer::run_unattended();
+            } else {
+                Installer::run();
+            }
+            Config::init();
+            Log::add("installation finished");
+        } else {
+            VGA::clear();
+            VGA::println("No ATA disk attached - starting a LIVE session.");
+            VGA::println("Files live in RAM only and are lost on reboot.");
+            VGA::println("Attach an IDE disk and reboot to install ZilOS.");
+            VGA::println("");
+            Log::add("LIVE session (no disk, nothing persists)");
+            Timer::sleep_ms(1500);
+        }
     }
-    
+
     VGA::println("Loading network configuration...");
     Commands::cmd_net("apply");
 
-    Memory::PMM::initialize(system_ram_mb * 1024);
+    Memory::PMM::initialize(system_ram_mb * 1024, (uint32_t)&kernel_end + 0x1000);
+
+    // the heap arena is a fixed physical window, make sure the kernel image
+    // does not grow into it
+    if ((uint32_t)&kernel_end >= Memory::Heap::HEAP_START) {
+        VGA::println("WARNING: kernel image reached the heap arena at 4 MB!");
+        Log::add("WARNING: kernel_end >= Heap::HEAP_START");
+    }
+
     Memory::Heap::initialize();
-    initialize();
-    
-    Timer::initialize(100);
+    initialize(); // scheduler
     Timer::set_handler(tick);
+
+    // prove the linked Rust core actually executes in ring 0 at boot, not just
+    // that it linked. Asserted on by scripts/qemu-smoke.sh.
+    uint32_t rust_total = zilos_rust_selftest_count();
+    uint32_t rust_mask = zilos_rust_selftest();
+    uint32_t rust_passed = 0;
+    for (uint32_t i = 0; i < rust_total; i++) {
+        if (rust_mask & (1u << i)) rust_passed++;
+    }
+
+    VGA::print("Rust core: ");
+    if (zilos_rust_available()) {
+        char cnt[8];
+        VGA::itoa(rust_passed, cnt, 10);
+        VGA::print(cnt);
+        VGA::print("/");
+        VGA::itoa(rust_total, cnt, 10);
+        VGA::print(cnt);
+        VGA::print(" checks passed (");
+        VGA::print(zilos_rust_version());
+        VGA::println(")");
+    } else {
+        VGA::println("not linked (C++ stub, build with RUST=1)");
+    }
+
+    Log::add("PMM + heap + scheduler initialized");
 
     VGA::clear();
     VGA::println("ZilOS successfully booted.");
+    Log::add("ZilOS successfully booted.");
+
     Shell::init();
     Shell::run();
 

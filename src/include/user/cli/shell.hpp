@@ -8,13 +8,24 @@ public:
     static void run();
 private:
     static const size_t BUFFER_SIZE = 256;
+    static const size_t MAX_HISTORY = 16;
+
     static char buffer[BUFFER_SIZE];
     static size_t buffer_pos;
+
+    // command history (Up/Down arrows in the shell)
+    static char history[MAX_HISTORY][BUFFER_SIZE];
+    static size_t history_count;   // total commands ever entered
+    static size_t history_walk;    // how many steps back we are
 
     static void print_prompt();
     static void handle_input(char c);
     static void execute_command();
-    
+
+    static void remember_command();
+    static void recall_history(int steps_back);
+    static void clear_line();
+
     static const char* prompt;
     static bool gui_mode;
     static bool should_exit;

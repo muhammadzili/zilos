@@ -1,4 +1,5 @@
 #include "drivers/video/vga.hpp"
+#include "drivers/serial/serial.hpp"
 #include "utils/ports.hpp"
 
 // static members init
@@ -46,6 +47,12 @@ void VGA::clear() {
     scroll_offset = 0;
     in_scrollback = false;
     update_cursor(0, 0);
+
+    // marker in the serial log so a clear isn't just a random gap when
+    // debugging headless (qemu -serial stdio)
+    if (Serial::is_ready()) {
+        Serial::print("\n----- [screen clear] -----\n");
+    }
 }
 
 void VGA::set_color(uint8_t new_color) {
@@ -187,6 +194,9 @@ bool VGA::is_scrolled_up() {
 
 // putchar
 void VGA::putchar(char c) {
+    // mirror everything to COM1 so the kernel can be watched headless
+    Serial::write_char(c);
+
     if (in_scrollback && c != 0) {
         scroll_to_bottom();
     }

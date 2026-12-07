@@ -132,3 +132,6 @@ idt_load:
     mov eax, [esp + 4]
     lidt [eax] ; load idt table fr
     ret
+
+; no executable stack, keeps ld quiet on modern binutils
+section .note.GNU-stack noalloc noexec nowrite progbits

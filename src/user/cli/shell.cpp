@@ -2,14 +2,7 @@
 #include "drivers/video/vga.hpp"
 #include "drivers/input/keyboard.hpp"
 #include "user/cli/commands.hpp"
-
-// special key codes
-const char KEY_UP    = 0x80;
-const char KEY_DOWN  = 0x81;
-const char KEY_LEFT  = 0x82;
-const char KEY_RIGHT = 0x83;
-const char KEY_PAGE_UP   = 0x84;
-const char KEY_PAGE_DOWN = 0x85;
+#include "utils/version.hpp"
 
 char Shell::buffer[BUFFER_SIZE];
 size_t Shell::buffer_pos = 0;
@@ -17,25 +10,35 @@ const char* Shell::prompt = "zilos> ";
 bool Shell::gui_mode = false;
 bool Shell::should_exit = false;
 char Shell::prompt_buf[64];
+char Shell::history[MAX_HISTORY][BUFFER_SIZE];
+size_t Shell::history_count = 0;
+size_t Shell::history_walk = 0;
 
 static bool shell_strcmp(const char* a, const char* b) {
     while (*a && (*a == *b)) { a++; b++; }
     return *a == *b;
 }
 
+static void shell_strcpy(char* dst, const char* src) {
+    while (*src) *dst++ = *src++;
+    *dst = '\0';
+}
+
 void Shell::init() {
     gui_mode = false;
     should_exit = false;
     buffer_pos = 0;
+    history_walk = 0;
     prompt = "zilos> ";
-    
+
     VGA::clear();
-    
+
     VGA::set_color(VGA::entry_color(11, 0));
-    VGA::println("=== ZilOS v1.1 ===");
+    VGA::print("=== ZilOS ");
+    VGA::print(ZILOS_VERSION_FULL);
+    VGA::println(" ===");
     VGA::set_color(VGA::entry_color(7, 0));
-    VGA::println("Type 'help' for commands.");
-    VGA::println("Scroll: Shift+Up/Down or PgUp/PgDn");
+    VGA::println("Type 'help' for commands. 'rust' to poke the malware-free core.");
     VGA::println("");
     print_prompt();
 }
@@ -44,10 +47,11 @@ void Shell::init_gui_mode(const char* username) {
     gui_mode = true;
     should_exit = false;
     buffer_pos = 0;
-    
+    history_walk = 0;
+
     // build prompt: "username@zilos> " idc if it overflows if name is long
     int i = 0;
-    for (int j = 0; username[j] && i < 50; j++) {
+    for (int j = 0; username && username[j] && i < 50; j++) {
         prompt_buf[i++] = username[j];
     }
     const char* suffix = "@zilos> ";
@@ -56,13 +60,58 @@ void Shell::init_gui_mode(const char* username) {
     }
     prompt_buf[i] = '\0';
     prompt = prompt_buf;
-    
+
     print_prompt();
 }
 
 void Shell::print_prompt() {
     VGA::print(prompt);
 }
+
+// --- command history -------------------------------------------------------
+
+void Shell::remember_command() {
+    if (buffer_pos == 0) return;
+
+    // don't store the same command twice in a row
+    if (history_count > 0) {
+        size_t prev = (history_count - 1) % MAX_HISTORY;
+        if (shell_strcmp(history[prev], buffer)) return;
+    }
+
+    shell_strcpy(history[history_count % MAX_HISTORY], buffer);
+    history_count++;
+    history_walk = 0;
+}
+
+// erase what the user typed and drop the cursor back to the prompt
+void Shell::clear_line() {
+    while (buffer_pos > 0) {
+        VGA::putchar('\b');
+        buffer_pos--;
+    }
+    buffer_pos = 0;
+}
+
+void Shell::recall_history(int steps_back) {
+    size_t stored = history_count > MAX_HISTORY ? MAX_HISTORY : history_count;
+
+    if (steps_back < 0) steps_back = 0;
+    if ((size_t)steps_back > stored) steps_back = (int)stored;
+
+    clear_line();
+
+    if (steps_back == 0) {
+        return; // back to an empty line
+    }
+
+    size_t idx = (history_count - (size_t)steps_back) % MAX_HISTORY;
+    shell_strcpy(buffer, history[idx]);
+    while (buffer[buffer_pos]) buffer_pos++;
+    VGA::print(buffer);
+}
+
+// --- input handling --------------------------------------------------------
 
 // execute_command: handle parsing and running the user input fr
 void Shell::execute_command() {
@@ -72,6 +121,8 @@ void Shell::execute_command() {
         print_prompt();
         return;
     }
+
+    remember_command();
 
     // split command and args; ts is crude but works
     char cmd[BUFFER_SIZE];
@@ -86,10 +137,10 @@ void Shell::execute_command() {
     }
     cmd[i] = '\0';
 
-    if (buffer[i] == ' ') {
+    if (i < buffer_pos && buffer[i] == ' ') {
         i++;
         size_t j = 0;
-        while (i < buffer_pos) {
+        while (i < buffer_pos && j < BUFFER_SIZE - 1) {
             args[j] = buffer[i];
             i++; j++;
         }
@@ -105,6 +156,8 @@ void Shell::execute_command() {
         } else {
             VGA::println("Exit is only available in GUI terminal mode.");
         }
+    } else if (shell_strcmp(cmd, "clear") ) {
+        Commands::execute(cmd, args);
     } else {
         Commands::execute(cmd, args);
     }
@@ -116,24 +169,49 @@ void Shell::execute_command() {
 void Shell::handle_input(char c) {
     if (c == 0) return;
 
-    if (c == KEY_PAGE_UP) {
+    if (c == KEY_CODE_PAGE_UP) {
         VGA::scroll_page_up();
         return;
     }
-    if (c == KEY_PAGE_DOWN) {
+    if (c == KEY_CODE_PAGE_DOWN) {
         VGA::scroll_page_down();
         return;
     }
-    if (c == KEY_UP) {
+    if (c == KEY_CODE_UP) {
         if (Keyboard::is_shift_pressed) {
-            VGA::scroll_up();
+            VGA::scroll_up(); // shift+up keeps the old scrollback behaviour
+        } else {
+            history_walk++;
+            recall_history(history_walk);
         }
         return;
     }
-    if (c == KEY_DOWN) {
+    if (c == KEY_CODE_DOWN) {
         if (Keyboard::is_shift_pressed) {
             VGA::scroll_down();
+        } else {
+            if (history_walk > 0) history_walk--;
+            recall_history(history_walk);
         }
+        return;
+    }
+    if (c == KEY_CODE_CTRL_L) {
+        // keep the line the user was typing, just redraw the screen
+        char saved[BUFFER_SIZE];
+        shell_strcpy(saved, buffer);
+        VGA::clear();
+        buffer_pos = 0;
+        shell_strcpy(buffer, saved);
+        while (buffer[buffer_pos]) buffer_pos++;
+        print_prompt();
+        VGA::print(buffer);
+        return;
+    }
+    if (c == KEY_CODE_CTRL_C) {
+        VGA::println("^C");
+        buffer_pos = 0;
+        history_walk = 0;
+        print_prompt();
         return;
     }
 
@@ -145,6 +223,10 @@ void Shell::handle_input(char c) {
     } else if (c == '\n') {
         VGA::putchar('\n');
         execute_command();
+        history_walk = 0;
+    } else if (c == KEY_CODE_TAB) {
+        // tab: complete a command name when there is exactly one match
+        Commands::complete(buffer, &buffer_pos);
     } else {
         if (buffer_pos < BUFFER_SIZE - 1) {
             buffer[buffer_pos++] = c;

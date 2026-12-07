@@ -17,4 +17,7 @@ void set_handler(PanicHandler handler);
 void halt(const char* msg);
 void debug(const char* msg);
 
+/// human readable name for a CPU exception vector (0-20)
+const char* exception_name(uint32_t int_no);
+
 }

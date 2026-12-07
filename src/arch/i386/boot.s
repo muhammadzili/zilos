@@ -38,3 +38,6 @@ _start:
 .hang:
     hlt
     jmp .hang ; system halted fr
+
+; no executable stack, keeps ld quiet on modern binutils
+section .note.GNU-stack noalloc noexec nowrite progbits

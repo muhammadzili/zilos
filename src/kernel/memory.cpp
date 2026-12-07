@@ -1,40 +1,81 @@
 #include "kernel/memory.hpp"
 #include "drivers/video/vga.hpp"
+#include "kernel/log.hpp"
 
 namespace Memory {
 
 static Frame frames[PMM::MAX_FRAMES];
 static uint32_t total_frames = 0;
 static uint32_t free_frames = 0;
-static uint32_t first_free = 0;
+static uint32_t first_free = 0xFFFFFFFF;
 
-void PMM::initialize(uint32_t mem_size) {
-    total_frames = mem_size / PMM::FRAME_SIZE;
-    if (total_frames > PMM::MAX_FRAMES) total_frames = PMM::MAX_FRAMES;
-
-    for (uint32_t i = 0; i < total_frames; i++) {
-        frames[i].used = false;
-        frames[i].next = i + 1;
+// rebuild_free_list: walk the whole table, chain every free frame. O(n) but
+// only runs at init / when we reserve a region, so it doesn't matter.
+static void rebuild_free_list() {
+    first_free = 0xFFFFFFFF;
+    free_frames = 0;
+    for (uint32_t i = total_frames; i-- > 0;) {
+        frames[i].next = 0xFFFFFFFF;
+        if (!frames[i].used) {
+            frames[i].next = first_free;
+            first_free = i;
+            free_frames++;
+        }
     }
-    frames[total_frames - 1].next = 0xFFFFFFFF;
-    first_free = 0;
-    free_frames = total_frames;
+}
+
+void PMM::initialize(uint32_t mem_size_kb, uint32_t reserved_end_addr) {
+    uint32_t mem_bytes = mem_size_kb * 1024;
+
+    total_frames = mem_bytes / PMM::FRAME_SIZE;
+    if (total_frames > PMM::MAX_FRAMES) total_frames = PMM::MAX_FRAMES;
+    if (total_frames < 64) total_frames = 64; // never advertise less than 256 KB
+
+    // start with everything used, then free what's above the reserved area
+    for (uint32_t i = 0; i < total_frames; i++) {
+        frames[i].used = true;
+        frames[i].next = 0xFFFFFFFF;
+    }
+
+    // bottom 1 MB (IVT, BDA, VGA, EBDA) + the kernel image itself
+    uint32_t reserve_end = reserved_end_addr;
+    if (reserve_end < 0x100000) reserve_end = 0x100000;
+    reserve_end = (reserve_end + PMM::FRAME_SIZE - 1) & ~(PMM::FRAME_SIZE - 1);
+
+    uint32_t first_usable_frame = reserve_end / PMM::FRAME_SIZE;
+    for (uint32_t i = first_usable_frame; i < total_frames; i++) {
+        frames[i].used = false;
+    }
+
+    rebuild_free_list();
+
+    // old bug: allocate_frame() happily handed out frame 0 (physical 0x0),
+    // which is the real mode IVT. Now the low memory is always reserved.
+    if (free_frames == 0) {
+        VGA::println("PMM: WARNING - no free frames, RAM map is bogus?");
+    }
 }
 
 void* PMM::allocate_frame() {
-    if (first_free == 0xFFFFFFFF || free_frames == 0) return 0;
+    while (first_free != 0xFFFFFFFF) {
+        uint32_t idx = first_free;
+        first_free = frames[idx].next;
 
-    uint32_t idx = first_free;
-    frames[idx].used = true;
-    first_free = frames[idx].next;
-    free_frames--;
+        if (frames[idx].used) continue; // stale entry from a reserve_region()
 
-    return (void*)(idx * PMM::FRAME_SIZE);
+        frames[idx].used = true;
+        frames[idx].next = 0xFFFFFFFF;
+        free_frames--;
+        return (void*)(idx * PMM::FRAME_SIZE);
+    }
+    return 0;
 }
 
 void PMM::free_frame(void* frame) {
-    uint32_t idx = (uint32_t)frame / PMM::FRAME_SIZE;
-    if (idx >= total_frames) return;
+    uint32_t addr = (uint32_t)frame;
+    uint32_t idx = addr / PMM::FRAME_SIZE;
+    if (idx == 0 || idx >= total_frames) return; // keep frame 0 nailed down
+    if (!frames[idx].used) return;
 
     frames[idx].used = false;
     frames[idx].next = first_free;
@@ -42,25 +83,51 @@ void PMM::free_frame(void* frame) {
     free_frames++;
 }
 
+void PMM::reserve_region(uint32_t start, uint32_t end) {
+    uint32_t first = start / PMM::FRAME_SIZE;
+    uint32_t last = (end + PMM::FRAME_SIZE - 1) / PMM::FRAME_SIZE;
+
+    bool changed = false;
+    for (uint32_t i = first; i < last && i < total_frames; i++) {
+        if (!frames[i].used) {
+            frames[i].used = true;
+            changed = true;
+        }
+    }
+    if (changed) rebuild_free_list();
+}
+
 uint32_t PMM::get_total_frames() { return total_frames; }
 uint32_t PMM::get_free_frames() { return free_frames; }
 uint32_t PMM::get_used_frames() { return total_frames - free_frames; }
+uint32_t PMM::get_tracked_bytes() { return total_frames * PMM::FRAME_SIZE; }
 
 static BlockHeader* heap_start = 0;
 static BlockHeader* heap_end = 0;
-static uint32_t heap_used = 0;
+static bool heap_ready = false;
 
 void Heap::initialize() {
     heap_start = (BlockHeader*)Heap::HEAP_START;
-    heap_end = heap_start;
     heap_start->size = 0;
     heap_start->free = false;
     heap_start->next = 0;
-    heap_used = sizeof(BlockHeader);
+
+    // the dummy header occupies the first block, the arena starts after it
+    heap_end = (BlockHeader*)((uint8_t*)heap_start + sizeof(BlockHeader));
+    heap_ready = true;
+
+    // tell the PMM this physical range belongs to the kernel heap so it never
+    // gets handed out as a page frame
+    PMM::reserve_region(Heap::HEAP_START, Heap::HEAP_START + Heap::HEAP_SIZE);
 }
 
+bool Heap::is_ready() { return heap_ready; }
+
 void* Heap::allocate(uint32_t size) {
-    if (size == 0) return 0;
+    if (!heap_ready || size == 0) return 0;
+
+    // round up to 8 bytes so every block stays aligned
+    size = (size + 7) & ~7u;
 
     BlockHeader* prev = heap_start;
     BlockHeader* curr = heap_start->next;
@@ -76,7 +143,6 @@ void* Heap::allocate(uint32_t size) {
                 curr->next = new_block;
             }
             curr->free = false;
-            heap_used += size;
             return (void*)((uint8_t*)curr + sizeof(BlockHeader));
         }
         prev = curr;
@@ -84,7 +150,8 @@ void* Heap::allocate(uint32_t size) {
     }
 
     uint32_t needed = size + sizeof(BlockHeader);
-    if ((uint32_t)heap_end - Heap::HEAP_START + needed > Heap::HEAP_SIZE) return 0;
+    uint32_t used_bytes = (uint32_t)heap_end - Heap::HEAP_START;
+    if (used_bytes + needed > Heap::HEAP_SIZE) return 0; // out of heap
 
     BlockHeader* new_block = heap_end;
     heap_end = (BlockHeader*)((uint8_t*)heap_end + needed);
@@ -92,18 +159,17 @@ void* Heap::allocate(uint32_t size) {
     new_block->free = false;
     new_block->next = 0;
     prev->next = new_block;
-    heap_used += needed;
 
     return (void*)((uint8_t*)new_block + sizeof(BlockHeader));
 }
 
 void Heap::free(void* ptr) {
-    if (!ptr) return;
+    if (!heap_ready || !ptr) return;
 
     BlockHeader* block = (BlockHeader*)((uint8_t*)ptr - sizeof(BlockHeader));
     block->free = true;
-    heap_used -= block->size;
 
+    // coalesce adjacent free blocks
     BlockHeader* curr = heap_start->next;
     while (curr && curr->next) {
         if (curr->free && curr->next->free) {
@@ -115,8 +181,17 @@ void Heap::free(void* ptr) {
     }
 }
 
-uint32_t Heap::get_used() { return heap_used; }
-uint32_t Heap::get_free() { return Heap::HEAP_SIZE - heap_used; }
+// used = how much of the arena we have carved out. Simple and, unlike the old
+// counter, it can not drift out of sync with reality.
+uint32_t Heap::get_used() {
+    if (!heap_ready) return 0;
+    return (uint32_t)heap_end - Heap::HEAP_START;
+}
+
+uint32_t Heap::get_free() {
+    if (!heap_ready) return 0;
+    return Heap::HEAP_SIZE - get_used();
+}
 
 }
 

@@ -6,14 +6,17 @@ public:
     static void execute(const char* cmd, const char* args);
     static void cmd_net(const char* args);
     static void cmd_ifconfig();
-    
+
+    /// tab completion helper used by Shell (completes a command name)
+    static void complete(char* buffer, size_t* pos);
+
 private:
     static bool strcmp(const char* s1, const char* s2);
     static void cmd_help();
     static void cmd_clear();
     static void cmd_echo(const char* args);
     static void cmd_about();
-    
+
     // File system commands
     static void cmd_mkdir(const char* args);
     static void cmd_ls();
@@ -22,7 +25,7 @@ private:
     static void cmd_cat(const char* args);
     static void cmd_rm(const char* args);
     static void cmd_edit(const char* args);
-    
+
     // System commands
     static void cmd_cpu();
     static void cmd_memory();
@@ -33,7 +36,7 @@ private:
     static void cmd_pwd();
     static void cmd_touch(const char* args);
     // New Commands
-    static void cmd_hostname();
+    static void cmd_hostname(const char* args);
     static void cmd_uptime();
     static void cmd_sleep_cmd(const char* args);
     static void cmd_dmesg();
@@ -44,13 +47,18 @@ private:
     static void cmd_vmstat();
     static void cmd_debug(const char* args);
 
+    // Rust core commands (implemented in user/cli/commands_rust.cpp)
+    static void cmd_rust(const char* args);
+    static void cmd_bench(const char* args);
+    static void cmd_crc(const char* args);
+
     // Network commands
     static void cmd_ping(const char* args);
     static void cmd_dns(const char* args);
     static void cmd_wget(const char* args);
     static void cmd_reboot();
     static void cmd_shutdown();
-    
+
     // Helpers
     static void itoa(size_t value, char* str, int base);
     static void sleep(uint32_t ms);
