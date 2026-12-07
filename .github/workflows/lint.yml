@@ -2,27 +2,49 @@ name: Lint
 
 on:
   push:
-    branches: [main, develop]
+    branches: [main, development]
   pull_request:
-    branches: [main]
+    branches: [main, development]
+  workflow_dispatch:
 
 jobs:
   lint:
     runs-on: ubuntu-latest
-    
+
     steps:
-    - uses: actions/checkout@v4
-    
-    - name: Install clang-format
-      run: sudo apt-get install -y clang-format
-    
-    - name: Run code formatting check
-      run: |
-        if command -v clang-format &> /dev/null; then
-          find src -name '*.cpp' -o -name '*.hpp' | head -20 | xargs -I {} sh -c 'clang-format --dry-run {} 2>&1 | grep -v "^$" || true'
-        fi
-        
-    - name: Check for common issues
-      run: |
-        echo "Checking for TODO/FIXME comments..."
-        grep -r "TODO\|FIXME\|XXX" src/ --include='*.cpp' --include='*.hpp' || echo "No TODO/FIXME found"
+      - uses: actions/checkout@v4
+
+      - name: Install tooling
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y clang-format g++-multilib nasm binutils
+
+      - name: Install Rust nightly
+        uses: dtolnay/rust-toolchain@nightly
+        with:
+          components: rust-src, rustfmt, clippy
+
+      - name: Kernel compiles cleanly with -Werror
+        run: |
+          make clean
+          make RUST=0 CXXFLAGS="-m32 -ffreestanding -O2 -Wall -Wextra -Werror -fno-exceptions -fno-rtti -Isrc/include"
+          echo "compiled with -Werror"
+
+      - name: rustfmt check (rust core)
+        run: cd rust && cargo fmt --check
+
+      - name: clippy (rust core)
+        run: cd rust && cargo clippy --release --target i686-unknown-none -- -D warnings
+
+      - name: clang-format report (informational)
+        continue-on-error: true
+        run: |
+          find src -name '*.cpp' -o -name '*.hpp' | xargs clang-format --dry-run --Werror \
+            || echo "::warning::clang-format found style differences (not fatal)"
+
+      - name: Report TODO/FIXME markers
+        continue-on-error: true
+        run: |
+          echo "TODO/FIXME markers:"
+          grep -rn "TODO\|FIXME\|XXX" src/ rust/src --include='*.cpp' --include='*.hpp' \
+            --include='*.rs' || echo "none"

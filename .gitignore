@@ -1,5 +1,6 @@
 # Build artifacts
 build/
+dist/
 *.o
 *.bin
 *.iso
@@ -24,3 +25,10 @@ Thumbs.db
 
 # Test output
 tests/*.log
+build/test-logs/
+build/*.ppm
+build/*.png
+build/*.sock
+
+# Rust
+rust/target/

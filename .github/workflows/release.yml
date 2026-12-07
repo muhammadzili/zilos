@@ -1,0 +1,81 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Tag to publish (must already exist)'
+        required: true
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential nasm binutils qemu-system-x86 \
+            grub-pc-bin xorriso mtools
+
+      - name: Install Rust nightly (rust-src for build-std)
+        uses: dtolnay/rust-toolchain@nightly
+        with:
+          components: rust-src
+
+      - name: Build the release ISO
+        run: |
+          make clean
+          make iso
+          mkdir -p dist
+          cp zilos-*.iso dist/
+          cp zilos.bin dist/
+          cp zilos.img dist/
+          cd dist && sha256sum * > SHA256SUMS && cat SHA256SUMS
+
+      - name: Boot test the exact ISO being published
+        run: make test
+
+      - name: Publish GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name || inputs.tag }}
+        run: |
+          set -e
+          if [ -f CHANGELOG.md ]; then
+            awk -v tag="$TAG" '
+              $0 ~ "^## " tag { found=1; next }
+              found && /^## / { exit }
+              found { print }
+            ' CHANGELOG.md > release-notes.md
+          fi
+          if [ ! -s release-notes.md ]; then
+            echo "ZilOS $TAG release." > release-notes.md
+          fi
+          {
+            echo ""
+            echo "### Artifacts"
+            echo "| file | what |"
+            echo "| --- | --- |"
+            echo "| \`zilos-$TAG.iso\` | bootable ISO, boot it or attach it to a VM |"
+            echo "| \`zilos-autoinstall.iso\` | same, but installs with no keyboard input |"
+            echo "| \`zilos.bin\` | raw multiboot kernel (for \`qemu -kernel\`) |"
+            echo "| \`zilos.img\` | blank 64 MB disk image |"
+            echo "| \`SHA256SUMS\` | checksums |"
+            echo ""
+            echo "Windows/VirtualBox instructions: [docs/INSTALL-VIRTUALBOX.md](docs/INSTALL-VIRTUALBOX.md)"
+          } >> release-notes.md
+
+          gh release view "$TAG" >/dev/null 2>&1 || gh release create "$TAG" \
+            --title "ZilOS $TAG" \
+            --notes-file release-notes.md
+
+          gh release upload "$TAG" dist/* --clobber
+          gh release edit "$TAG" --notes-file release-notes.md

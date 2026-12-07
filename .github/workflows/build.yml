@@ -2,39 +2,54 @@ name: Build
 
 on:
   push:
-    branches: [main, develop]
+    branches: [main, development]
   pull_request:
-    branches: [main]
+    branches: [main, development]
+  workflow_dispatch:
 
 jobs:
   build:
     runs-on: ubuntu-latest
-    
+
     steps:
-    - uses: actions/checkout@v4
-    
-    - name: Install dependencies
-      run: |
-        sudo apt-get update
-        sudo apt-get install -y build-essential nasm qemu grub-common xorriso
-        
-    - name: Build kernel
-      run: make clean && make
-      
-    - name: Build ISO
-      run: make iso
-      
-    - name: Upload artifacts
-      uses: actions/upload-artifact@v4
-      with:
-        name: zilos-artifacts
-        path: |
-          zilos.bin
-          zilos.img
-          zilos.iso
-        retention-days: 7
-        
-    - name: Verify build output
-      run: |
-        ls -lh zilos.bin zilos.img zilos.iso
-        file zilos.bin zilos.iso
+      - uses: actions/checkout@v4
+
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential nasm binutils qemu-system-x86 \
+            grub-pc-bin xorriso mtools
+
+      - name: Install Rust nightly (rust-src for build-std)
+        uses: dtolnay/rust-toolchain@nightly
+        with:
+          components: rust-src
+
+      - name: Build kernel + Rust core
+        run: |
+          make clean
+          make
+          make size
+
+      - name: Build ISOs (normal + unattended)
+        run: |
+          make iso
+          make iso-test
+
+      - name: Verify artifacts
+        run: |
+          ls -lh zilos.bin zilos.img zilos.iso zilos-autoinstall.iso
+          file zilos.bin zilos.iso
+          # a kernel that lost its rust core would still link, so assert on symbols
+          nm zilos.bin | grep -q zilos_rust_selftest
+          nm zilos.bin | grep -q zilos_rust_available
+
+      - name: Upload artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: zilos-artifacts
+          path: |
+            zilos.bin
+            zilos.iso
+            zilos-autoinstall.iso
+          retention-days: 14

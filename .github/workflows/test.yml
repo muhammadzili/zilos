@@ -2,29 +2,82 @@ name: Test
 
 on:
   push:
-    branches: [main, develop]
+    branches: [main, development]
   pull_request:
-    branches: [main]
+    branches: [main, development]
+  workflow_dispatch:
 
 jobs:
-  build:
+  boot-test:
     runs-on: ubuntu-latest
-    
+
     steps:
-    - uses: actions/checkout@v4
-    
-    - name: Install dependencies
-      run: |
-        sudo apt-get update
-        sudo apt-get install -y build-essential nasm qemu grub-common xorriso
-        
-    - name: Build kernel
-      run: make
-      
-    - name: Run QEMU test (boot)
-      run: |
-        timeout 10 qemu-system-i386 -kernel zilos.bin -nographic || true
-        
-    - name: Run QEMU test (with disk)
-      run: |
-        timeout 10 qemu-system-i386 -kernel zilos.bin -drive file=zilos.img,format=raw,index=0,media=disk -nographic || true
+      - uses: actions/checkout@v4
+
+      - name: Install build + emulator dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential nasm binutils qemu-system-x86 \
+            grub-pc-bin xorriso mtools
+
+      - name: Install Rust nightly (rust-src for build-std)
+        uses: dtolnay/rust-toolchain@nightly
+        with:
+          components: rust-src
+
+      - name: Build
+        run: make clean && make
+
+      - name: Build bootable ISOs
+        run: |
+          make iso
+          make iso-test
+
+      - name: QEMU boot smoke test (serial assertions)
+        run: make test
+
+      - name: Upload serial logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: zilos-boot-logs
+          path: build/test-logs/
+          retention-days: 14
+          if-no-files-found: ignore
+
+  no-rust-fallback:
+    # make RUST=0 must still produce a bootable kernel (C++ stub path)
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install build + emulator dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential nasm binutils qemu-system-x86 \
+            grub-pc-bin xorriso mtools
+
+      - name: Build without the Rust core
+        run: |
+          make clean
+          make RUST=0
+          make RUST=0 iso
+
+      - name: Boot it and check the stub is reported
+        run: |
+          rm -f build-no-rust.log
+          timeout 45 qemu-system-i386 -m 64 -cdrom zilos.iso -boot d \
+            -display none -serial file:build-no-rust.log -no-reboot || true
+          grep -q "ZilOS successfully booted." build-no-rust.log
+          grep -q "Rust core: not linked" build-no-rust.log
+          echo "RUST=0 build boots and reports the stub correctly"
+
+      - name: Upload log
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: zilos-no-rust-log
+          path: build-no-rust.log
+          retention-days: 7
+          if-no-files-found: ignore
