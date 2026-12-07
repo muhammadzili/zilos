@@ -37,7 +37,9 @@ jobs:
           mkdir -p dist
           cp zilos-*.iso dist/
           cp zilos.bin dist/
-          cp zilos.img dist/
+          # a raw 64 MB disk image is a blank disk; gzip it to ~15 KB
+          make zilos.img
+          gzip -9 -c zilos.img > dist/zilos.img.gz
           cd dist && sha256sum * > SHA256SUMS && cat SHA256SUMS
 
       - name: Boot test the exact ISO being published
@@ -67,7 +69,7 @@ jobs:
             echo "| \`zilos-$TAG.iso\` | bootable ISO, boot it or attach it to a VM |"
             echo "| \`zilos-autoinstall.iso\` | same, but installs with no keyboard input |"
             echo "| \`zilos.bin\` | raw multiboot kernel (for \`qemu -kernel\`) |"
-            echo "| \`zilos.img\` | blank 64 MB disk image |"
+            echo "| \`zilos.img.gz\` | blank 64 MB disk image (gunzip first) |"
             echo "| \`SHA256SUMS\` | checksums |"
             echo ""
             echo "Windows/VirtualBox instructions: [docs/INSTALL-VIRTUALBOX.md](docs/INSTALL-VIRTUALBOX.md)"
