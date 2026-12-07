@@ -1,0 +1,12 @@
+# Rust core for ZilOS
+#
+# targets bare-metal 32-bit x86 (i686-unknown-none) and builds core/compiler_builtins
+# from source so nothing depends on libc or the host.
+
+[build]
+target = "i686-unknown-none"
+rustflags = ["-C", "relocation-model=static"]
+
+[unstable]
+build-std = ["core", "compiler_builtins"]
+build-std-features = ["compiler-builtins-mem"]

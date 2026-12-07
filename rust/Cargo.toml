@@ -1,0 +1,22 @@
+[package]
+name = "zilos_rust"
+version = "0.1.0"
+edition = "2021"
+description = "Rust core for ZilOS (no_std, bare-metal i686)"
+license = "MIT"
+build = "build.rs"
+
+[lib]
+name = "zilos_rust"
+crate-type = ["staticlib"]
+
+[dependencies]
+
+[profile.release]
+panic = "abort"
+opt-level = "s"
+debug = false
+lto = false
+codegen-units = 1
+overflow-checks = false
+debug-assertions = false
