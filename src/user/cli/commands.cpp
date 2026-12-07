@@ -1,4 +1,5 @@
 #include "user/cli/commands.hpp"
+#include "user/cli/shell.hpp"
 #include "drivers/video/vga.hpp"
 #include "drivers/storage/ata.hpp"
 #include "fs/vfs.hpp"
@@ -150,6 +151,24 @@ void Commands::execute(const char* cmd, const char* args) {
         cmd_bench(args);
     } else if (strcmp(cmd, "crc")) {
         cmd_crc(args);
+    } else if (strcmp(cmd, "grep")) {
+        cmd_grep(args);
+    } else if (strcmp(cmd, "head")) {
+        cmd_head(args);
+    } else if (strcmp(cmd, "tail")) {
+        cmd_tail(args);
+    } else if (strcmp(cmd, "wc")) {
+        cmd_wc(args);
+    } else if (strcmp(cmd, "cp")) {
+        cmd_cp(args);
+    } else if (strcmp(cmd, "mv")) {
+        cmd_mv(args);
+    } else if (strcmp(cmd, "history")) {
+        cmd_history();
+    } else if (strcmp(cmd, "man")) {
+        cmd_man(args);
+    } else if (strcmp(cmd, "which")) {
+        cmd_which(args);
     } else {
         VGA::print("Unknown command: ");
         VGA::println(cmd);
@@ -207,6 +226,14 @@ void Commands::cmd_help() {
     VGA::println("  Up/Down      - Command history");
     VGA::println("  Ctrl+L       - Redraw screen, Ctrl+C - cancel line");
     VGA::println("  Shift+PgUp/PgDn - Scrollback buffer");
+    VGA::println("  -- Linux-style tools --");
+    VGA::println("  grep <pat> <file>  - Print matching lines");
+    VGA::println("  head/tail <file> [n] - First/last n lines (default 10)");
+    VGA::println("  wc <file>          - Lines, words, bytes");
+    VGA::println("  cp/mv <src> <dst>  - Copy / rename a file");
+    VGA::println("  history            - Command history");
+    VGA::println("  man [command]      - One line description");
+    VGA::println("  which <command>    - Is it a shell builtin?");
 }
 
 void Commands::cmd_clear() { VGA::clear(); }
@@ -995,7 +1022,7 @@ void Commands::cmd_sysinfo() {
 
     VGA::print("  Serial     : ");
     if (Serial::is_ready()) {
-        VGA::print("COM1 @ 38400 8N1, loopback ");
+        VGA::print("COM1 @ 115200 8N1, loopback ");
         VGA::println(Serial::loopback_ok() ? "OK" : "unsupported");
     } else {
         VGA::println("not initialized");
@@ -1178,7 +1205,9 @@ static const char* const command_names[] = {
     "ifconfig", "ping", "dns", "wget", "net", "reboot", "shutdown", "poweroff",
     "halt", "whoami", "id", "uname", "date", "hostname", "uptime", "dmesg",
     "sleep", "sync", "ps", "top", "kill", "sysinfo", "vmstat", "debug",
-    "rust", "bench", "crc", 0
+    "rust", "bench", "crc",
+    "grep", "head", "tail", "wc", "cp", "mv", "history", "man", "which",
+    0
 };
 
 // complete: single match fills the rest in, several matches get listed
@@ -1234,4 +1263,377 @@ void Commands::complete(char* buffer, size_t* pos) {
         buffer[len] = '\0';
         *pos = len;
     }
+}
+
+// --- Linux-style file tools ------------------------------------------------
+
+static int split_two(const char* args, char* a, int alen, char* b, int blen) {
+    int i = 0;
+    while (args[i] == ' ') i++;
+
+    int p = 0;
+    while (args[i] && args[i] != ' ' && p < alen - 1) a[p++] = args[i++];
+    a[p] = '\0';
+
+    while (args[i] == ' ') i++;
+    p = 0;
+    while (args[i] && p < blen - 1) b[p++] = args[i++];
+    b[p] = '\0';
+
+    return (a[0] ? 1 : 0) + (b[0] ? 1 : 0);
+}
+
+static bool line_contains(const char* begin, const char* end, const char* pat) {
+    if (!pat[0]) return false;
+    for (const char* p = begin; p < end; p++) {
+        const char* q = p;
+        const char* r = pat;
+        while (q < end && *r && *q == *r) { q++; r++; }
+        if (!*r) return true;
+    }
+    return false;
+}
+
+static void print_span(const char* begin, const char* end) {
+    while (begin < end) VGA::putchar(*begin++);
+    VGA::putchar('\n');
+}
+
+static int vfs_line_count(const VFile* f) {
+    int lines = 0;
+    bool any = false;
+    for (uint32_t i = 0; i < f->size; i++) {
+        any = true;
+        if (f->content[i] == '\n') lines++;
+    }
+    if (any && f->content[f->size - 1] != '\n') lines++;
+    return lines;
+}
+
+static void print_n_lines(const VFile* f, int skip, int count) {
+    int line = 0;
+    const char* p = f->content;
+
+    while (*p && line < skip) {
+        while (*p && *p != '\n') p++;
+        if (*p == '\n') p++;
+        line++;
+    }
+
+    while (*p && count > 0) {
+        const char* eol = p;
+        while (*eol && *eol != '\n') eol++;
+        print_span(p, eol);
+        p = (*eol == '\n') ? eol + 1 : eol;
+        count--;
+    }
+    VGA::sync_cursor();
+}
+
+// parse a decimal argument, returns def when there is none
+static int parse_or(const char* s, int def) {
+    int v = 0;
+    if (!s || !*s) return def;
+    while (*s >= '0' && *s <= '9') { v = v * 10 + (*s - '0'); s++; }
+    return v > 0 ? v : def;
+}
+
+void Commands::cmd_grep(const char* args) {
+    char pat[64];
+    char name[64];
+    if (split_two(args, pat, sizeof(pat), name, sizeof(name)) < 2) {
+        VGA::println("Usage: grep <pattern> <file>");
+        return;
+    }
+
+    VFile* f = VFS::get_file(name);
+    if (!f) {
+        VGA::print("grep: ");
+        VGA::print(name);
+        VGA::println(": no such file");
+        return;
+    }
+    if (f->is_dir) {
+        VGA::println("grep: is a directory");
+        return;
+    }
+
+    int line_no = 1;
+    int hits = 0;
+    const char* p = f->content;
+
+    while (*p) {
+        const char* eol = p;
+        while (*eol && *eol != '\n') eol++;
+
+        if (line_contains(p, eol, pat)) {
+            char num[12];
+            VGA::itoa((size_t)line_no, num, 10);
+            VGA::print(num);
+            VGA::print(": ");
+            print_span(p, eol);
+            hits++;
+        }
+
+        p = (*eol == '\n') ? eol + 1 : eol;
+        line_no++;
+    }
+
+    VGA::sync_cursor();
+    char buf[12];
+    VGA::itoa((size_t)hits, buf, 10);
+    VGA::print(hits ? "" : "grep: no match, ");
+    VGA::print(buf);
+    VGA::println(" matching line(s)");
+}
+
+void Commands::cmd_head(const char* args) {
+    char name[64];
+    char count_s[16];
+    if (split_two(args, name, sizeof(name), count_s, sizeof(count_s)) < 1) {
+        VGA::println("Usage: head <file> [lines]");
+        return;
+    }
+
+    VFile* f = VFS::get_file(name);
+    if (!f || f->is_dir) { VGA::println("head: no such file"); return; }
+
+    print_n_lines(f, 0, parse_or(count_s, 10));
+}
+
+void Commands::cmd_tail(const char* args) {
+    char name[64];
+    char count_s[16];
+    if (split_two(args, name, sizeof(name), count_s, sizeof(count_s)) < 1) {
+        VGA::println("Usage: tail <file> [lines]");
+        return;
+    }
+
+    VFile* f = VFS::get_file(name);
+    if (!f || f->is_dir) { VGA::println("tail: no such file"); return; }
+
+    int want = parse_or(count_s, 10);
+    int total = vfs_line_count(f);
+    int skip = total > want ? total - want : 0;
+    print_n_lines(f, skip, want);
+}
+
+void Commands::cmd_wc(const char* args) {
+    char name[64];
+    char extra[8];
+    if (split_two(args, name, sizeof(name), extra, sizeof(extra)) < 1) {
+        VGA::println("Usage: wc <file>");
+        return;
+    }
+
+    VFile* f = VFS::get_file(name);
+    if (!f || f->is_dir) { VGA::println("wc: no such file"); return; }
+
+    int lines = vfs_line_count(f);
+    int words = 0;
+    bool in_word = false;
+    for (uint32_t i = 0; i < f->size; i++) {
+        char c = f->content[i];
+        bool space = (c == ' ' || c == '\n' || c == '\t' || c == '\r');
+        if (!space && !in_word) { words++; in_word = true; }
+        else if (space) in_word = false;
+    }
+
+    char buf[16];
+    VGA::itoa((size_t)lines, buf, 10);
+    VGA::print(buf);
+    VGA::print(" lines  ");
+    VGA::itoa((size_t)words, buf, 10);
+    VGA::print(buf);
+    VGA::print(" words  ");
+    VGA::itoa((size_t)f->size, buf, 10);
+    VGA::print(buf);
+    VGA::print(" bytes  ");
+    VGA::println(f->name);
+}
+
+void Commands::cmd_cp(const char* args) {
+    char src[64];
+    char dst[64];
+    if (split_two(args, src, sizeof(src), dst, sizeof(dst)) < 2) {
+        VGA::println("Usage: cp <src> <dst>");
+        return;
+    }
+    if (strcmp(src, dst)) {
+        VGA::println("cp: source and destination are the same");
+        return;
+    }
+
+    VFile* s = VFS::get_file(src);
+    if (!s) { VGA::print("cp: "); VGA::print(src); VGA::println(": no such file"); return; }
+    if (s->is_dir) { VGA::println("cp: directories are not supported"); return; }
+
+    if (!VFS::get_file(dst)) {
+        if (!VFS::create_file(dst, false)) {
+            VGA::println("cp: cannot create destination (disk full?)");
+            return;
+        }
+    }
+
+    if (!VFS::write_file(dst, s->content)) {
+        VGA::println("cp: write failed");
+        return;
+    }
+
+    VFS::save_to_disk();
+    VGA::print("copied ");
+    VGA::print(src);
+    VGA::print(" -> ");
+    VGA::println(dst);
+}
+
+void Commands::cmd_mv(const char* args) {
+    char src[64];
+    char dst[64];
+    if (split_two(args, src, sizeof(src), dst, sizeof(dst)) < 2) {
+        VGA::println("Usage: mv <src> <dst>");
+        return;
+    }
+
+    VFile* s = VFS::get_file(src);
+    if (!s) { VGA::print("mv: "); VGA::print(src); VGA::println(": no such file"); return; }
+
+    // copy the payload then drop the source; no chatty "copied" line here
+    if (!VFS::get_file(dst)) {
+        if (!VFS::create_file(dst, false)) {
+            VGA::println("mv: cannot create destination");
+            return;
+        }
+    }
+    if (!VFS::write_file(dst, s->content)) {
+        VGA::println("mv: write failed");
+        return;
+    }
+
+    if (!VFS::delete_file(src)) {
+        VGA::println("mv: could not remove the source");
+        return;
+    }
+
+    VFS::save_to_disk();
+    VGA::print("renamed ");
+    VGA::print(src);
+    VGA::print(" -> ");
+    VGA::println(dst);
+}
+
+void Commands::cmd_history() {
+    uint32_t n = Shell::history_entries();
+    if (n == 0) {
+        VGA::println("history: empty");
+        return;
+    }
+
+    char num[12];
+    for (uint32_t i = 0; i < n; i++) {
+        VGA::itoa((size_t)(i + 1), num, 10);
+        VGA::print("  ");
+        VGA::print(num);
+        VGA::print("  ");
+        VGA::println(Shell::history_entry(i));
+    }
+}
+
+struct ManPage {
+    const char* name;
+    const char* desc;
+};
+
+static const ManPage MAN_PAGES[] = {
+    { "help",     "list every command" },
+    { "ls",       "list files in the VFS" },
+    { "cat",      "print a file" },
+    { "mkdir",    "create a directory" },
+    { "touch",    "create an empty file" },
+    { "rm",       "delete a file or directory" },
+    { "edit",     "open the zedit text editor" },
+    { "cp",       "copy a file" },
+    { "mv",       "rename a file" },
+    { "grep",     "print lines matching a pattern" },
+    { "head",     "print the first n lines" },
+    { "tail",     "print the last n lines" },
+    { "wc",       "count lines, words and bytes" },
+    { "history",  "show the command history" },
+    { "install",  "write the VFS to the ATA disk" },
+    { "save",     "sync the VFS to the ATA disk" },
+    { "rust",     "Rust core version and self test" },
+    { "bench",    "Rust compute benchmark" },
+    { "crc",      "CRC32/FNV-1a of a file" },
+    { "ping",     "ICMP echo request" },
+    { "dns",      "resolve a hostname" },
+    { "wget",     "download over plain HTTP" },
+    { "net",      "apply the network config" },
+    { "ifconfig", "show the network configuration" },
+    { "date",     "read the CMOS clock" },
+    { "uptime",   "time since boot" },
+    { "dmesg",    "kernel boot log" },
+    { "free",     "memory usage" },
+    { "df",       "VFS storage usage" },
+    { "ps",       "task list" },
+    { "top",      "live task/cpu view (q quits)" },
+    { "sysinfo",  "hardware and kernel details" },
+    { "hostname", "get or set the hostname" },
+    { "reboot",   "restart" },
+    { "shutdown", "power off" },
+    { 0, 0 }
+};
+
+void Commands::cmd_man(const char* args) {
+    if (!args || !args[0]) {
+        VGA::println("Available manual pages (man <command>):");
+        for (int i = 0; MAN_PAGES[i].name; i++) {
+            VGA::print("  ");
+            VGA::print(MAN_PAGES[i].name);
+            int len = 0;
+            while (MAN_PAGES[i].name[len]) len++;
+            for (int p = len; p < 12; p++) VGA::print(" ");
+            VGA::println(MAN_PAGES[i].desc);
+        }
+        return;
+    }
+
+    char name[32];
+    int p = 0;
+    while (args[p] && args[p] != ' ' && p < 31) { name[p] = args[p]; p++; }
+    name[p] = '\0';
+
+    for (int i = 0; MAN_PAGES[i].name; i++) {
+        if (strcmp(name, MAN_PAGES[i].name)) {
+            VGA::print(name);
+            VGA::print(" - ");
+            VGA::println(MAN_PAGES[i].desc);
+            return;
+        }
+    }
+
+    VGA::print("man: no entry for ");
+    VGA::println(name);
+}
+
+void Commands::cmd_which(const char* args) {
+    if (!args || !args[0]) {
+        VGA::println("Usage: which <command>");
+        return;
+    }
+
+    char name[32];
+    int p = 0;
+    while (args[p] && args[p] != ' ' && p < 31) { name[p] = args[p]; p++; }
+    name[p] = '\0';
+
+    for (int i = 0; command_names[i]; i++) {
+        if (strcmp(name, command_names[i])) {
+            VGA::print(name);
+            VGA::println(": shell builtin");
+            return;
+        }
+    }
+
+    VGA::print(name);
+    VGA::println(": not found");
 }

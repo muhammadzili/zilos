@@ -144,14 +144,25 @@ extern "C" void kernel_main(uint32_t magic, multiboot_info* mbd) {
     if (!Config::is_installed()) {
         if (have_disk) {
             VGA::clear();
+            bool installed = false;
+
             if (autoinstall) {
                 Log::add("running unattended installer (autoinstall=1)");
                 Installer::run_unattended();
+                installed = true;
             } else {
-                Installer::run();
+                installed = Installer::run();
             }
+
             Config::init();
-            Log::add("installation finished");
+
+            if (installed) {
+                Log::add("installation finished");
+            } else {
+                Log::add("installer skipped: live session (nothing persists)");
+                VGA::println("Booting without installing - live session, nothing is saved.");
+                Timer::sleep_ms(700);
+            }
         } else {
             VGA::clear();
             VGA::println("No ATA disk attached - starting a LIVE session.");

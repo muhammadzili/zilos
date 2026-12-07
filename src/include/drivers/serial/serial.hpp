@@ -6,9 +6,10 @@
  * @file serial.hpp
  * @brief 16550 UART (COM1) driver
  *
- * Everything VGA prints is mirrored to COM1, so ZilOS can be debugged and
- * smoke tested headless:  qemu-system-i386 -serial stdio ...
- * The shell also exposes it as a real device for the CI boot test.
+ * TX: everything VGA prints is mirrored here, so the kernel can be debugged or
+ * driven headless (qemu -serial stdio, or the web terminal on zilos.lubu.biz.id).
+ * RX: characters typed into the serial console are decoded by
+ * SerialConsole::poll() and pushed into the keyboard queue.
  */
 
 class Serial {
@@ -24,6 +25,13 @@ public:
     static void println(const char* str);
     static void print_hex(uint32_t val);
     static void print_dec(uint32_t val);
+
+    /// true when a byte is waiting in the receive buffer
+    static bool rx_ready();
+    /// read one byte (only call when rx_ready())
+    static char read_char();
+    /// throw away anything pending in the receive buffer
+    static void flush_rx();
 
     /// loopback self test result (some emulators fail it, we don't gate on it)
     static bool loopback_ok();

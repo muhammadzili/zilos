@@ -1,0 +1,207 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>zilOS — run the real kernel in your browser</title>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@xterm/xterm@5.5.0/css/xterm.min.css">
+<style>
+  :root{
+    --bg:#070b12; --panel:#0d1420; --line:#1d2a3d; --fg:#c9d7e8; --dim:#63788f;
+    --accent:#37e0c8; --accent2:#7aa2ff; --bad:#ff5f6d;
+  }
+  *{box-sizing:border-box}
+  body{
+    margin:0; min-height:100vh; background:
+      radial-gradient(1200px 600px at 15% -10%, #10233a 0%, transparent 60%),
+      radial-gradient(900px 500px at 110% 10%, #102b28 0%, transparent 55%),
+      var(--bg);
+    color:var(--fg);
+    font:14px/1.5 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
+    display:flex; align-items:center; justify-content:center; padding:24px;
+  }
+  .wrap{width:min(1120px,100%)}
+  header{display:flex; align-items:center; gap:12px; flex-wrap:wrap; margin-bottom:14px}
+  h1{font-size:18px; margin:0; letter-spacing:.5px; font-weight:600}
+  h1 span{color:var(--accent)}
+  .pill{border:1px solid var(--line); background:var(--panel); color:var(--dim);
+        padding:3px 9px; border-radius:999px; font-size:12px}
+  .pill b{color:var(--fg); font-weight:600}
+  .dot{display:inline-block;width:8px;height:8px;border-radius:50%;background:var(--dim);margin-right:6px}
+  .dot.on{background:var(--accent); box-shadow:0 0 8px var(--accent)}
+  .dot.bad{background:var(--bad); box-shadow:0 0 8px var(--bad)}
+  .spacer{flex:1}
+  #screen{
+    height:min(66vh,560px); background:#05080e; border:1px solid var(--line);
+    border-radius:10px; padding:10px; box-shadow:0 20px 60px rgba(0,0,0,.45), inset 0 0 0 1px #0b1420;
+  }
+  .bar{display:flex; gap:8px; flex-wrap:wrap; margin-top:12px}
+  button{
+    font:inherit; color:var(--fg); background:var(--panel); border:1px solid var(--line);
+    padding:8px 12px; border-radius:8px; cursor:pointer; transition:.15s;
+  }
+  button:hover{border-color:var(--accent2); color:#fff; transform:translateY(-1px)}
+  button.primary{border-color:var(--accent); color:#062a26; background:var(--accent); font-weight:700}
+  button.primary:hover{background:#54f0dc}
+  button.danger:hover{border-color:var(--bad); color:var(--bad)}
+  .cmds{display:flex; gap:6px; flex-wrap:wrap; margin-top:10px}
+  .cmds button{padding:5px 9px; font-size:12px; color:var(--dim)}
+  .cmds button:hover{color:var(--fg)}
+  footer{margin-top:12px; color:var(--dim); font-size:12px; display:flex; gap:16px; flex-wrap:wrap}
+  a{color:var(--accent2); text-decoration:none}
+  #note{color:var(--bad); font-size:12px}
+  @media (max-width:640px){ body{padding:12px} #screen{height:56vh} h1{font-size:15px} }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <h1>zil<span>OS</span> v1.2.1 <span style="color:var(--dim);font-weight:400">"Nova"</span></h1>
+    <span class="pill"><span class="dot" id="dot"></span><b id="stateText">connecting…</b></span>
+    <span class="pill">uptime <b id="upText">–</b></span>
+    <span class="pill">viewers <b id="countText">1</b></span>
+    <div class="spacer"></div>
+    <span class="pill">real kernel · QEMU · serial bridge</span>
+  </header>
+
+  <div id="screen"></div>
+
+  <div class="bar">
+    <button id="btnReset" class="primary">Reset VM</button>
+    <button id="btnPower">Power cycle</button>
+    <button id="btnFactory" class="danger">Factory reset (restore disk)</button>
+    <button id="btnCtrlC">Ctrl+C</button>
+    <button id="btnCtrlL">Ctrl+L (redraw)</button>
+  </div>
+
+  <div class="cmds">
+    <button data-cmd="help">help</button>
+    <button data-cmd="uname">uname</button>
+    <button data-cmd="rust">rust</button>
+    <button data-cmd="bench">bench</button>
+    <button data-cmd="date">date</button>
+    <button data-cmd="uptime">uptime</button>
+    <button data-cmd="dmesg">dmesg</button>
+    <button data-cmd="free">free</button>
+    <button data-cmd="sysinfo">sysinfo</button>
+    <button data-cmd="ls">ls</button>
+    <button data-cmd="history">history</button>
+    <button data-cmd="man">man</button>
+    <button data-cmd="top">top</button>
+  </div>
+
+  <footer>
+    <span>click the screen, then type — this is a real 32-bit OS running in a VM</span>
+    <span id="note"></span>
+    <span><a href="https://github.com/muhammadzili/zilos" target="_blank" rel="noopener">source</a></span>
+  </footer>
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/@xterm/xterm@5.5.0/lib/xterm.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@xterm/addon-fit@0.10.0/lib/addon-fit.js"></script>
+<script>
+(() => {
+  const term = new Terminal({
+    cursorBlink: true,
+    convertEol: true,   // the kernel emits bare \n; xterm needs \r\n
+    scrollback: 1200,
+    fontFamily: 'ui-monospace, SFMono-Regular, Menlo, Consolas, monospace',
+    fontSize: 14,
+    theme: {
+      background: '#05080e', foreground: '#c9d7e8', cursor: '#37e0c8',
+      selectionBackground: '#21405a', black: '#0b1220', red: '#ff5f6d',
+      green: '#3ddc97', yellow: '#ffd166', blue: '#7aa2ff', magenta: '#c792ea',
+      cyan: '#37e0c8', white: '#e6eef8',
+    },
+  });
+  const fit = new FitAddon.FitAddon();
+  term.loadAddon(fit);
+  term.open(document.getElementById('screen'));
+  fit.fit();
+  window.addEventListener('resize', () => { try { fit.fit(); } catch (e) {} });
+
+  const dot = document.getElementById('dot');
+  const stateText = document.getElementById('stateText');
+  const upText = document.getElementById('upText');
+  const countText = document.getElementById('countText');
+  const note = document.getElementById('note');
+
+  let ws = null;
+  let reconnectDelay = 500;
+
+  function setState(s) {
+    stateText.textContent = s;
+    dot.className = 'dot' + (s === 'running' ? ' on' : (s === 'boot' || s === 'booting' || s === 'starting' ? '' : ' bad'));
+  }
+
+  function connect() {
+    const proto = location.protocol === 'https:' ? 'wss:' : 'ws:';
+    ws = new WebSocket(`${proto}//${location.host}/ws`);
+
+    ws.onopen = () => {
+      reconnectDelay = 500;
+      note.textContent = '';
+      setState('connected');
+      term.focus();
+    };
+
+    ws.onmessage = (ev) => {
+      let msg;
+      try { msg = JSON.parse(ev.data); } catch { return; }
+
+      if (msg.t === 'o') term.write(msg.d);
+      else if (msg.t === 'state') setState(msg.state);
+      else if (msg.t === 'count') countText.textContent = msg.n;
+      else if (msg.t === 'hello') term.clear();
+    };
+
+    ws.onclose = () => {
+      setState('disconnected');
+      note.textContent = 'connection lost — retrying…';
+      setTimeout(connect, reconnectDelay);
+      reconnectDelay = Math.min(reconnectDelay * 2, 8000);
+    };
+
+    ws.onerror = () => { note.textContent = 'socket error'; };
+  }
+
+  function send(obj) {
+    if (ws && ws.readyState === 1) ws.send(JSON.stringify(obj));
+  }
+
+  term.onData((data) => send({ t: 'k', d: data }));
+
+  document.getElementById('btnReset').onclick = () => { send({ t: 'reset' }); term.focus(); };
+  document.getElementById('btnPower').onclick = () => { send({ t: 'power' }); term.focus(); };
+  document.getElementById('btnFactory').onclick = () => {
+    if (confirm('Restore the pristine disk image and restart the VM?')) send({ t: 'factory' });
+    term.focus();
+  };
+  document.getElementById('btnCtrlC').onclick = () => { send({ t: 'k', d: '\u0003' }); term.focus(); };
+  document.getElementById('btnCtrlL').onclick = () => { send({ t: 'k', d: '\u000c' }); term.focus(); };
+
+  for (const btn of document.querySelectorAll('[data-cmd]')) {
+    btn.onclick = () => {
+      const cmd = btn.dataset.cmd;
+      send({ t: 'k', d: cmd + '\r' });
+      term.focus();
+    };
+  }
+
+  async function pollStatus() {
+    try {
+      const r = await fetch('/api/status', { cache: 'no-store' });
+      const s = await r.json();
+      upText.textContent = s.uptime >= 60 ? Math.floor(s.uptime / 60) + 'm ' + (s.uptime % 60) + 's' : s.uptime + 's';
+      if (s.state === 'running' && stateText.textContent === 'connected') setState('running');
+    } catch (e) { /* ignore */ }
+  }
+
+  setInterval(pollStatus, 4000);
+
+  connect();
+  term.focus();
+})();
+</script>
+</body>
+</html>

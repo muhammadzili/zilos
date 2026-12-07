@@ -52,6 +52,17 @@ private:
     static void cmd_bench(const char* args);
     static void cmd_crc(const char* args);
 
+    // Linux-style file tools
+    static void cmd_grep(const char* args);
+    static void cmd_head(const char* args);
+    static void cmd_tail(const char* args);
+    static void cmd_wc(const char* args);
+    static void cmd_cp(const char* args);
+    static void cmd_mv(const char* args);
+    static void cmd_history();
+    static void cmd_man(const char* args);
+    static void cmd_which(const char* args);
+
     // Network commands
     static void cmd_ping(const char* args);
     static void cmd_dns(const char* args);

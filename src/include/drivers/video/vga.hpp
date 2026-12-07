@@ -6,7 +6,7 @@ class VGA {
 public:
     static const size_t VGA_WIDTH = 80;
     static const size_t VGA_HEIGHT = 25;
-    static const size_t SCROLLBACK_LINES = 100;
+    static const size_t SCROLLBACK_LINES = 200;
 
     static void initialize();
     static void clear();
@@ -28,6 +28,7 @@ public:
     static void scroll_page_down();
 
     static void set_cursor(int x, int y);
+    static void sync_cursor();
     static void disable_cursor();
     static void enable_cursor(uint8_t cursor_start, uint8_t cursor_end);
     static void update_cursor(int x, int y);
@@ -37,16 +38,20 @@ private:
     static size_t column;
     static uint8_t color;
     static uint16_t* buffer;
-    
-    static uint16_t scrollback[SCROLLBACK_LINES][VGA_HEIGHT][VGA_WIDTH];
-    static size_t scrollback_count;
-    static size_t scroll_offset;
+
+    // line ring: only whole lines that scrolled off the top are kept, so
+    // scrolling is O(80) plus one screen shift instead of copying the whole
+    // history (the old 100-screen buffer shifted 400 KB per scrolled line)
+    static uint16_t history[SCROLLBACK_LINES][VGA_WIDTH];
+    static size_t history_head;   // next write slot
+    static size_t history_count;  // valid lines (<= SCROLLBACK_LINES)
+    static size_t scroll_offset;  // lines scrolled up from the bottom
     static bool in_scrollback;
-    
+
     static uint16_t saved_screen[VGA_HEIGHT][VGA_WIDTH];
     static size_t saved_row;
     static size_t saved_column;
-    
+
     static void scroll();
     static void render_scrollback();
 };

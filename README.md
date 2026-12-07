@@ -6,6 +6,13 @@ TCP/IP stack, VFS, scheduler, a serial console and a small Rust core linked
 straight into the kernel. No libc, no dependencies, boots from GRUB on real
 hardware or in QEMU/VirtualBox.
 
+run it right now (no install)
+- - - - -
+**[zilos.lubu.biz.id](https://zilos.lubu.biz.id)** — the real kernel booting in
+QEMU, its COM1 bridged to xterm.js in your browser. Type in it, press `Reset VM`,
+or `Factory reset` when someone breaks it. Source: [web/](web/) ·
+[docs/WEB-TERMINAL.md](docs/WEB-TERMINAL.md)
+
 whats in it
 - - - - -
 - **Rust core** (v1.2): `no_std` crate built for `i686-unknown-none` and linked
@@ -20,6 +27,10 @@ whats in it
 - **Real hardware clocks**: CMOS RTC (`date`) and a 100 Hz PIT (`uptime`)
 - **Kernel log ring buffer** (`dmesg`) and a `.zilos_config` (username,
   hostname, install state)
+- **Serial console**: input *and* output over COM1, so the OS can be driven from
+  a terminal, a CI job, or a browser tab
+- **Linux-style tools**: `grep`, `head`, `tail`, `wc`, `cp`, `mv`, `history`,
+  `man`, `which` next to the usual `ls`/`cat`/`ps`/`top`
 - **Boot test**: `make test` boots the ISO in QEMU and asserts on the serial log
 
 quick start (linux / macos / wsl)
@@ -88,7 +99,8 @@ docs
 - [docs/INSTALL-VIRTUALBOX.md](docs/INSTALL-VIRTUALBOX.md) — windows/virtualbox/qemu
 - [docs/RUST.md](docs/RUST.md) — the rust core and its C ABI
 - [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) — how the pieces fit
-- [CHANGELOG.md](CHANGELOG.md) — what changed, v1.0 → v1.2
+- [docs/WEB-TERMINAL.md](docs/WEB-TERMINAL.md) — the browser build + tunnel setup
+- [CHANGELOG.md](CHANGELOG.md) — what changed, v1.0 → v1.2.1
 
 branches: `main` is stable/released, `development` is where new work lands.
 

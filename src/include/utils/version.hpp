@@ -8,7 +8,7 @@
  * follows. Stops the "v1.1 somewhere, v1.2 somewhere else" mess fr.
  */
 
-#define ZILOS_VERSION        "v1.2.0"
+#define ZILOS_VERSION        "v1.2.1"
 #define ZILOS_CODENAME       "Nova"
-#define ZILOS_VERSION_FULL   "v1.2.0 (Nova)"
+#define ZILOS_VERSION_FULL   "v1.2.1 (Nova)"
 #define ZILOS_ARCH           "i386"

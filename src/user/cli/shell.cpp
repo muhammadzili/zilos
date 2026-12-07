@@ -241,6 +241,25 @@ void Shell::run() {
         char c = Keyboard::get_char();
         if (c != 0) {
             handle_input(c);
+        } else {
+            // sleep until the next interrupt instead of burning the CPU in a
+            // polling loop (that is what made the VM feel unresponsive)
+            asm volatile("hlt");
         }
     }
+}
+
+// --- history accessors (used by the `history` command) ---------------------
+
+uint32_t Shell::history_entries() {
+    return history_count > MAX_HISTORY ? MAX_HISTORY : (uint32_t)history_count;
+}
+
+const char* Shell::history_entry(uint32_t i) {
+    uint32_t stored = history_entries();
+    if (i >= stored) return "";
+
+    // i == 0 is the oldest entry we still have
+    size_t first = (history_count > MAX_HISTORY) ? (history_count - MAX_HISTORY) : 0;
+    return history[(first + i) % MAX_HISTORY];
 }

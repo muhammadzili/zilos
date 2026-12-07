@@ -17,7 +17,7 @@ Two paths, pick one:
 
 ### What you need
 * VirtualBox 7.x (or 6.1)
-* `zilos-v1.2.0.iso` from the releases page
+* `zilos-v1.2.1.iso` from the releases page
 
 ### Create the machine
 1. **New** → Name `ZilOS`, Type `Other`, Version `Other/Unknown (32-bit)`.
@@ -29,7 +29,7 @@ Two paths, pick one:
    * Controller: **IDE** (ZilOS only has an ATA PIO driver; do NOT switch to
      SATA/SCSI/AHCI or the installer will report "No ATA drive detected").
    * IDE controller → click the **CD icon** → *Choose/Create a disk file* →
-     pick `zilos-v1.2.0.iso`.
+     pick `zilos-v1.2.1.iso`.
    * IDE controller → the **hard disk** you just created (attach it as IDE
      primary master).
 5. **Settings → System → Motherboard → Boot Order**: enable **Optical** first,
@@ -53,7 +53,7 @@ Two paths, pick one:
    ```
    ZilOS successfully booted.
    Rust core: 4/4 checks passed (zilos_rust 0.1.0 / rustc ...)
-   === ZilOS v1.2.0 (Nova) ===
+   === ZilOS v1.2.1 (Nova) ===
    Type 'help' for commands.
    zilos>
    ```
@@ -88,7 +88,7 @@ QEMU gives ZilOS the exact hardware it supports.
 winget install SoftwareFreedomConservancy.QEMU
 
 # boot the ISO with an IDE disk and the RTL8139 NIC ZilOS knows
-qemu-system-i386.exe -m 64 -cdrom zilos-v1.2.0.iso `
+qemu-system-i386.exe -m 64 -cdrom zilos-v1.2.1.iso `
   -drive file=zilos.img,format=raw,if=ide `
   -netdev user,id=n0 -device rtl8139,netdev=n0 `
   -serial stdio

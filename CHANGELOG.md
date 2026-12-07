@@ -2,6 +2,45 @@
 
 All notable changes to ZilOS. Version numbers follow the tags in this repo.
 
+## v1.2.1 "Nova" — 2026-12-07
+
+Responsiveness pass, a setup wizard you can actually drive, Linux-style tools,
+serial-console input and a browser build of the OS.
+
+### Fixed
+- **Dropped keystrokes.** The keyboard driver kept one `last_char` and
+  overwrote it, so anything typed while the shell was busy was lost. PS/2 and
+  serial input now share a 256 byte ring buffer, and the IRQ handler drains the
+  whole 8042 output buffer instead of one byte per interrupt.
+- **The VM burned a full CPU core while idle.** The shell busy-polled
+  `Keyboard::get_char()`; it now `hlt`s until an interrupt (QEMU sits at ~0%
+  when nobody types).
+- **Long output stalled the kernel.** Every scrolled line copied 100 whole
+  screens into the scrollback (400 KB) and, once full, shifted all of it. The
+  buffer is now a 200 line ring (32 KB): one 80 cell copy per scroll plus a
+  2 KB row shift.
+- **Cursor reprogrammed 4 port writes per printed character.** The hardware
+  cursor is synced once per `print()`/`println()` instead.
+- **Serial TX could stall for ~100k port reads per character** when the far end
+  was slow; it is a short bounded wait now and drops the glyph instead.
+- Installer delays were nop loops (now real PIT waits) and its network screen
+  persisted `method=none` even after a successful DHCP lease.
+- `mv` printed "copied" before "renamed"; it copies quietly.
+
+### Added
+- **New setup wizard**: framed UI with a title bar and footer hints,
+  Up/Down/Enter/Esc + `1-4` shortcuts, disk check, confirm screen, DHCP or
+  manual static IPv4, progress steps and a final summary. Esc on the main menu
+  means "boot without installing" (live session).
+- **Serial console input** (`drivers/serial/serial_console.cpp`): COM1 RX with
+  ANSI decoding — arrows, Home/End, PgUp/PgDn, Delete, Ctrl+C, Ctrl+L — pushed
+  into the same queue as the PS/2 keyboard.
+- **Linux-style tools**: `grep`, `head`, `tail`, `wc`, `cp`, `mv`, `history`,
+  `man [command]`, `which <command>`.
+- **Web terminal** ([web/](web/), live at https://zilos.lubu.biz.id): QEMU in
+  the background, COM1 bridged to xterm.js over WebSocket, with Reset / Power
+  cycle / Factory reset and quick-command buttons.
+
 ## v1.2.0 "Nova" — 2026-12-07
 
 The first release with a Rust core, working hardware clocks, headless

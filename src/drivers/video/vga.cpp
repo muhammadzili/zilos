@@ -8,9 +8,12 @@ size_t VGA::column = 0;
 uint8_t VGA::color = 0;
 uint16_t* VGA::buffer = nullptr;
 
-// scrollback - use separate display buffer
-uint16_t VGA::scrollback[SCROLLBACK_LINES][VGA_HEIGHT][VGA_WIDTH] = {0};
-size_t VGA::scrollback_count = 0;
+// scrollback: a ring of single lines (200 * 80 * 2 = 32 KB total).
+// The old version stored 100 whole screens and shifted 400 KB on every
+// scrolled line, which is what made long output feel like it was hanging.
+uint16_t VGA::history[SCROLLBACK_LINES][VGA_WIDTH] = {0};
+size_t VGA::history_head = 0;
+size_t VGA::history_count = 0;
 size_t VGA::scroll_offset = 0;
 bool VGA::in_scrollback = false;
 
@@ -25,7 +28,8 @@ void VGA::initialize() {
     column = 0;
     color = entry_color(VGA_COLOR_WHITE, VGA_COLOR_BLACK);
     buffer = (uint16_t*) 0xB8000;
-    scrollback_count = 0;
+    history_head = 0;
+    history_count = 0;
     scroll_offset = 0;
     in_scrollback = false;
     saved_row = 0;
@@ -63,51 +67,39 @@ uint8_t VGA::entry_color(uint8_t fg, uint8_t bg) {
     return fg | (bg << 4);
 }
 
-// scroll - shift up and save all lines to scrollback
+// scroll: push the top line into history and shift the screen up one row
 void VGA::scroll() {
     if (in_scrollback) {
         scroll_to_bottom();
     }
-    
-    if (scrollback_count < SCROLLBACK_LINES) {
-        for (size_t y = 0; y < VGA_HEIGHT; y++) {
-            for (size_t x = 0; x < VGA_WIDTH; x++) {
-                scrollback[scrollback_count][y][x] = buffer[y * VGA_WIDTH + x];
-            }
-        }
-        scrollback_count++;
-    } else {
-        for (size_t i = 0; i < SCROLLBACK_LINES - 1; i++) {
-            for (size_t y = 0; y < VGA_HEIGHT; y++) {
-                for (size_t x = 0; x < VGA_WIDTH; x++) {
-                    scrollback[i][y][x] = scrollback[i+1][y][x];
-                }
-            }
-        }
-        for (size_t y = 0; y < VGA_HEIGHT; y++) {
-            for (size_t x = 0; x < VGA_WIDTH; x++) {
-                scrollback[SCROLLBACK_LINES-1][y][x] = buffer[y * VGA_WIDTH + x];
-            }
-        }
+
+    // remember the line that is about to leave the screen
+    for (size_t x = 0; x < VGA_WIDTH; x++) {
+        history[history_head][x] = buffer[x];
     }
-    
-    for (size_t y = 0; y < VGA_HEIGHT - 1; y++) {
+    history_head = (history_head + 1) % SCROLLBACK_LINES;
+    if (history_count < SCROLLBACK_LINES) history_count++;
+
+    // move rows 1..H-1 to 0..H-2
+    for (size_t y = 1; y < VGA_HEIGHT; y++) {
         for (size_t x = 0; x < VGA_WIDTH; x++) {
-            buffer[y * VGA_WIDTH + x] = buffer[(y + 1) * VGA_WIDTH + x];
+            buffer[(y - 1) * VGA_WIDTH + x] = buffer[y * VGA_WIDTH + x];
         }
     }
     for (size_t x = 0; x < VGA_WIDTH; x++) {
         buffer[(VGA_HEIGHT - 1) * VGA_WIDTH + x] = ' ' | (color << 8);
     }
+
     row = VGA_HEIGHT - 1;
+    if (column > VGA_WIDTH) column = 0;
 }
 
 void VGA::scroll_to_bottom() {
     if (!in_scrollback) return;
-    
+
     in_scrollback = false;
     scroll_offset = 0;
-    
+
     for (size_t y = 0; y < VGA_HEIGHT; y++) {
         for (size_t x = 0; x < VGA_WIDTH; x++) {
             buffer[y * VGA_WIDTH + x] = saved_screen[y][x];
@@ -119,8 +111,8 @@ void VGA::scroll_to_bottom() {
 }
 
 void VGA::scroll_up() {
-    if (scrollback_count == 0) return;
-    
+    if (history_count == 0) return;
+
     if (!in_scrollback) {
         for (size_t y = 0; y < VGA_HEIGHT; y++) {
             for (size_t x = 0; x < VGA_WIDTH; x++) {
@@ -130,9 +122,10 @@ void VGA::scroll_up() {
         saved_row = row;
         saved_column = column;
         in_scrollback = true;
+        scroll_offset = 0;
     }
-    
-    if (scroll_offset < scrollback_count - 1) {
+
+    if (scroll_offset < history_count) {
         scroll_offset++;
         render_scrollback();
     }
@@ -140,51 +133,75 @@ void VGA::scroll_up() {
 
 void VGA::scroll_down() {
     if (!in_scrollback) return;
-    
+
     if (scroll_offset > 0) {
         scroll_offset--;
-        render_scrollback();
     }
-    
+
     if (scroll_offset == 0) {
         scroll_to_bottom();
+    } else {
+        render_scrollback();
     }
 }
 
 void VGA::scroll_page_up() {
-    for (size_t i = 0; i < VGA_HEIGHT - 1; i++) {
-        scroll_up();
+    if (history_count == 0) return;
+
+    if (!in_scrollback) {
+        for (size_t y = 0; y < VGA_HEIGHT; y++) {
+            for (size_t x = 0; x < VGA_WIDTH; x++) {
+                saved_screen[y][x] = buffer[y * VGA_WIDTH + x];
+            }
+        }
+        saved_row = row;
+        saved_column = column;
+        in_scrollback = true;
+        scroll_offset = 0;
     }
+
+    scroll_offset += VGA_HEIGHT - 1;
+    if (scroll_offset > history_count) scroll_offset = history_count;
+    render_scrollback();
 }
 
 void VGA::scroll_page_down() {
-    for (size_t i = 0; i < VGA_HEIGHT - 1; i++) {
-        scroll_down();
+    if (!in_scrollback) return;
+
+    if (scroll_offset > VGA_HEIGHT - 1) {
+        scroll_offset -= VGA_HEIGHT - 1;
+        render_scrollback();
+    } else {
+        scroll_to_bottom();
     }
 }
 
+// render_scrollback: draw the viewport ending `scroll_offset` lines above the
+// live screen. Logical line space is [history..., current screen...].
 void VGA::render_scrollback() {
-    if (scroll_offset == 0) {
-        scroll_to_bottom();
-        return;
-    }
-    
-    size_t start_idx = scroll_offset - 1;
-    size_t screen_line = 0;
-    
-    for (size_t i = start_idx; i < scrollback_count && screen_line < VGA_HEIGHT; i++) {
+    for (size_t y = 0; y < VGA_HEIGHT; y++) {
+        long logical = (long)history_count - (long)scroll_offset + (long)y;
+
         for (size_t x = 0; x < VGA_WIDTH; x++) {
-            buffer[screen_line * VGA_WIDTH + x] = scrollback[i][screen_line][x];
+            uint16_t cell;
+
+            if (logical < 0) {
+                cell = ' ' | (color << 8);
+            } else if ((size_t)logical < history_count) {
+                size_t slot = (history_head + SCROLLBACK_LINES - history_count + (size_t)logical)
+                              % SCROLLBACK_LINES;
+                cell = history[slot][x];
+            } else {
+                size_t live_row = (size_t)logical - history_count;
+                cell = (live_row < VGA_HEIGHT)
+                         ? buffer[live_row * VGA_WIDTH + x]
+                         : (' ' | (color << 8));
+            }
+
+            buffer[y * VGA_WIDTH + x] = cell;
         }
-        screen_line++;
     }
-    
-    for (size_t y = screen_line; y < VGA_HEIGHT; y++) {
-        for (size_t x = 0; x < VGA_WIDTH; x++) {
-            buffer[y * VGA_WIDTH + x] = ' ' | (color << 8);
-        }
-    }
-    
+
     update_cursor(0, VGA_HEIGHT - 1);
 }
 
@@ -200,7 +217,7 @@ void VGA::putchar(char c) {
     if (in_scrollback && c != 0) {
         scroll_to_bottom();
     }
-    
+
     if (c == '\n') {
         column = 0;
         if (++row == VGA_HEIGHT) {
@@ -217,6 +234,13 @@ void VGA::putchar(char c) {
             column = VGA_WIDTH - 1;
             buffer[row * VGA_WIDTH + column] = ' ' | (color << 8);
         }
+    } else if (c == '\t') {
+        // 4 column tab stops, so `ls`-style output lines up
+        size_t stop = (column + 4) & ~(size_t)3;
+        while (column < stop && column < VGA_WIDTH) {
+            buffer[row * VGA_WIDTH + column] = ' ' | (color << 8);
+            column++;
+        }
     } else {
         buffer[row * VGA_WIDTH + column] = c | (color << 8);
         if (++column == VGA_WIDTH) {
@@ -226,6 +250,13 @@ void VGA::putchar(char c) {
             }
         }
     }
+
+    // the hardware cursor is synced by print()/println() instead of on every
+    // single character: 4 port writes per char was a measurable drag while
+    // redrawing a full screen
+}
+
+void VGA::sync_cursor() {
     update_cursor(column, row);
 }
 
@@ -233,11 +264,15 @@ void VGA::print(const char* str) {
     while (*str) {
         putchar(*str++);
     }
+    sync_cursor();
 }
 
 void VGA::println(const char* str) {
-    print(str);
+    while (*str) {
+        putchar(*str++);
+    }
     putchar('\n');
+    sync_cursor();
 }
 
 void VGA::print_hex(uint32_t val) {
@@ -250,6 +285,7 @@ void VGA::print_hex(uint32_t val) {
 void VGA::println_hex(uint32_t val) {
     print_hex(val);
     putchar('\n');
+    sync_cursor();
 }
 
 void VGA::set_cursor(int x, int y) {
@@ -271,7 +307,12 @@ void VGA::disable_cursor() {
 }
 
 void VGA::update_cursor(int x, int y) {
-    uint16_t pos = y * VGA_WIDTH + x;
+    if (x < 0) x = 0;
+    if (y < 0) y = 0;
+    if (x >= (int)VGA_WIDTH) x = VGA_WIDTH - 1;
+    if (y >= (int)VGA_HEIGHT) y = VGA_HEIGHT - 1;
+
+    uint16_t pos = (uint16_t)(y * VGA_WIDTH + x);
     outb(0x3D4, 0x0F);
     outb(0x3D5, (uint8_t) (pos & 0xFF));
     outb(0x3D4, 0x0E);

@@ -6,6 +6,11 @@ public:
     static void init();
     static void init_gui_mode(const char* username);
     static void run();
+
+    /// command history, index 0 = oldest entry still stored
+    static uint32_t history_entries();
+    static const char* history_entry(uint32_t i);
+
 private:
     static const size_t BUFFER_SIZE = 256;
     static const size_t MAX_HISTORY = 16;

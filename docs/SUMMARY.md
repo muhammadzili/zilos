@@ -28,6 +28,7 @@ zilos/
 - [INSTALL-VIRTUALBOX.md](INSTALL-VIRTUALBOX.md) — running on Windows (VirtualBox / QEMU)
 - [RUST.md](RUST.md) — the Rust core, its C ABI, how to extend it
 - [ARCHITECTURE.md](ARCHITECTURE.md) — components and boot order
+- [WEB-TERMINAL.md](WEB-TERMINAL.md) — run it in a browser, tunnel setup
 - [../CHANGELOG.md](../CHANGELOG.md) — version history
 
 ## Building
