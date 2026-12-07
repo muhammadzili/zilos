@@ -8,6 +8,7 @@
 // hardware drivers
 #include "drivers/storage/ata.hpp"
 #include "drivers/input/keyboard.hpp"
+#include "drivers/input/mouse.hpp"
 #include "drivers/net/rtl8139.hpp"
 #include "drivers/serial/serial.hpp"
 #include "drivers/rtc/rtc.hpp"
@@ -30,6 +31,7 @@
 #include "kernel/scheduler.hpp"
 #include "kernel/memory.hpp"
 #include "kernel/log.hpp"
+#include "kernel/boot.hpp"
 #include "rust/zilos_rust.hpp"
 
 #include "utils/version.hpp"
@@ -75,6 +77,7 @@ extern "C" void kernel_main(uint32_t magic, multiboot_info* mbd) {
     // bring up the serial port first so the whole boot log is captured
     Serial::initialize(Serial::COM1);
     Log::initialize();
+    Boot::initialize();
 
     char banner[80];
     int p = append_str(banner, 0, "ZilOS ");
@@ -88,9 +91,24 @@ extern "C" void kernel_main(uint32_t magic, multiboot_info* mbd) {
     VGA::println(banner);
     Log::add(banner);
 
+    if (Boot::safe_mode()) {
+        VGA::println("safe mode: last boot did not reach the shell");
+        if (Boot::crashed_last_boot() && !Boot::safe_mode()) {
+            VGA::print("  last panic: ");
+            VGA::println(Boot::last_panic_reason());
+        }
+        VGA::println("  skipping installer, nic and mouse");
+        Log::add("safe mode: minimal init");
+    }
+
     Keyboard::initialize();
     Timer::initialize(100); // PIT before anything wants to sleep
     RTC::initialize();
+
+    if (!Boot::safe_mode() && Mouse::initialize()) {
+        Log::add("ps/2 mouse present");
+    }
+
     Log::add("GDT+IDT loaded, keyboard ready, PIT at 100 Hz");
 
     static ATA ata_driver;
@@ -124,7 +142,9 @@ extern "C" void kernel_main(uint32_t magic, multiboot_info* mbd) {
     }
 
     VGA::println("Initializing networking hardware...");
-    if (RTL8139::init()) {
+    if (Boot::safe_mode()) {
+        VGA::println("NIC: skipped in safe mode.");
+    } else if (RTL8139::init()) {
         uint8_t mac[6];
         RTL8139::get_mac(mac);
         net_memcpy(net_config.mac, mac, 6);
@@ -141,7 +161,7 @@ extern "C" void kernel_main(uint32_t magic, multiboot_info* mbd) {
     // A real 150 ms PIT wait does the same job.
     Timer::sleep_ms(150);
 
-    if (!Config::is_installed()) {
+    if (!Config::is_installed() && !Boot::safe_mode()) {
         if (have_disk) {
             VGA::clear();
             bool installed = false;
@@ -219,6 +239,8 @@ extern "C" void kernel_main(uint32_t magic, multiboot_info* mbd) {
     VGA::clear();
     VGA::println("ZilOS successfully booted.");
     Log::add("ZilOS successfully booted.");
+
+    // the shell clears the failed-boot counter itself after 15 s of uptime
 
     Shell::init();
     Shell::run();

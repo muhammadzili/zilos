@@ -10,6 +10,9 @@ public:
     /// tab completion helper used by Shell (completes a command name)
     static void complete(char* buffer, size_t* pos);
 
+    /// executes /bin/<name>; false when that script does not exist
+    static bool run_script(const char* name, const char* args);
+
 private:
     static bool strcmp(const char* s1, const char* s2);
     static void cmd_help();
@@ -62,6 +65,13 @@ private:
     static void cmd_history();
     static void cmd_man(const char* args);
     static void cmd_which(const char* args);
+
+    // packages, processes, diagnostics
+    static void cmd_pkg(const char* args);
+    static void cmd_tasks();
+    static void cmd_panic(const char* args);
+    static void cmd_hw();
+    static void cmd_mouse(const char* args);
 
     // Network commands
     static void cmd_ping(const char* args);

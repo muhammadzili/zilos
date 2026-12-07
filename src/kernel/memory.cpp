@@ -188,6 +188,8 @@ uint32_t Heap::get_used() {
     return (uint32_t)heap_end - Heap::HEAP_START;
 }
 
+uint32_t Heap::get_size() { return Heap::HEAP_SIZE; }
+
 uint32_t Heap::get_free() {
     if (!heap_ready) return 0;
     return Heap::HEAP_SIZE - get_used();

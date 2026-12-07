@@ -29,6 +29,14 @@ public:
 
     static void set_cursor(int x, int y);
     static void sync_cursor();
+
+    /// raw cell access (the mouse pointer saves/restores what it covers)
+    static uint16_t peek_cell(int x, int y);
+    static void poke_cell(int x, int y, uint16_t cell);
+
+    /// detected text mode: "vga 80x25 color" / "mda 80x25 mono"
+    static const char* video_kind();
+    static uint32_t video_base();
     static void disable_cursor();
     static void enable_cursor(uint8_t cursor_start, uint8_t cursor_end);
     static void update_cursor(int x, int y);
@@ -36,6 +44,8 @@ public:
 private:
     static size_t row;
     static size_t column;
+    static uint16_t crtc;          // 0x3D4 (VGA/EGA) or 0x3B4 (MDA)
+    static uint32_t vid_base;      // 0xB8000 or 0xB0000
     static uint8_t color;
     static uint16_t* buffer;
 

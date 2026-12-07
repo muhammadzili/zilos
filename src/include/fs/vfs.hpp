@@ -1,7 +1,7 @@
 #pragma once
 #include "utils/types.hpp"
 
-#define MAX_FILES 32
+#define MAX_FILES 64
 #define MAX_FILENAME 32
 #define MAX_FILESIZE 4096
 

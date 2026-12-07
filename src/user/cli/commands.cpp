@@ -169,81 +169,64 @@ void Commands::execute(const char* cmd, const char* args) {
         cmd_man(args);
     } else if (strcmp(cmd, "which")) {
         cmd_which(args);
+    } else if (strcmp(cmd, "pkg")) {
+        cmd_pkg(args);
+    } else if (strcmp(cmd, "tasks")) {
+        cmd_tasks();
+    } else if (strcmp(cmd, "panic")) {
+        cmd_panic(args);
+    } else if (strcmp(cmd, "hw")) {
+        cmd_hw();
+    } else if (strcmp(cmd, "mouse")) {
+        cmd_mouse(args);
+    } else if (strcmp(cmd, "run")) {
+        char name[64];
+        int n = 0;
+        const char* p = args;
+        while (*p == ' ') p++;
+        while (*p && *p != ' ' && n < 63) name[n++] = *p++;
+        name[n] = '\0';
+        while (*p == ' ') p++;
+        if (!name[0] || !run_script(name, p)) {
+            VGA::println("run: no such script in /bin");
+        }
     } else {
-        VGA::print("Unknown command: ");
-        VGA::println(cmd);
+        // not a builtin: try /bin/<cmd> (installed packages land there)
+        if (!run_script(cmd, args)) {
+            VGA::print("unknown command: ");
+            VGA::println(cmd);
+        }
     }
 }
 
 void Commands::cmd_help() {
-    VGA::println("Available commands:");
-    VGA::println("  -- Basic --");
-    VGA::println("  help  - Show this help message");
-    VGA::println("  clear - Clear the screen");
-    VGA::println("  echo  - Print text to the screen");
-    VGA::println("  about - Show system information");
-    VGA::println("  -- Filesystem & Editor --");
-    VGA::println("  ls           - List files in VFS");
-    VGA::println("  mkdir <name> - Create an empty folder at VFS");
-    VGA::println("  cat <name>   - Read a file from VFS");
-    VGA::println("  rm <name>    - Delete a file/folder");
-    VGA::println("  touch <name> - Create an empty file");
-    VGA::println("  pwd          - Print working directory");
-    VGA::println("  install      - Format ATA disk for ZilOS");
-    VGA::println("  save         - Save VFS to ATA disk");
-    VGA::println("  edit <name>  - Open ZEDIT (Text Editor)");
-    VGA::println("  reboot       - Restart ZilOS");
-    VGA::println("  shutdown     - Power off ZilOS");
-    VGA::println("  -- System --");
-    VGA::println("  cpu/lscpu       - Show CPU Vendor info");
-    VGA::println("  memory/free     - Show RAM info");
-    VGA::println("  storage/df      - Show VFS Storage usage");
-    VGA::println("  whoami/id       - Show current user");
-    VGA::println("  uname           - Show kernel info");
-    VGA::println("  date            - Show system time");
-    VGA::println("  hostname        - Show system hostname");
-    VGA::println("  uptime          - Show system uptime");
-    VGA::println("  dmesg           - Show kernel boot log");
-    VGA::println("  sleep <ms>      - Pause execution");
-    VGA::println("  -- Network --");
-    VGA::println("  net <status|apply> - Manage Network config from /network/config.txt");
-    VGA::println("  ifconfig         - Show network configuration");
-    VGA::println("  ping <ip>        - Ping an IP address (ICMP)");
-    VGA::println("  dns <hostname>   - Resolve hostname to IP");
-    VGA::println("  wget <url> <file> - Download file via HTTP");
-    VGA::println("  -- Process Monitoring --");
-    VGA::println("  ps           - List running processes");
-    VGA::println("  top          - Show system resource usage");
-    VGA::println("  kill <pid>   - Terminate a process");
-    VGA::println("  sysinfo      - Detailed system information");
-    VGA::println("  vmstat       - Virtual memory statistics");
-    VGA::println("  -- Rust core (linked into the kernel) --");
-    VGA::println("  rust         - Rust version + runtime self test");
-    VGA::println("  bench [n]    - Rust compute benchmark");
-    VGA::println("  crc [file]   - Rust CRC32/FNV-1a hashing");
-    VGA::println("  -- Shell --");
-    VGA::println("  Tab          - Complete a command name");
-    VGA::println("  Up/Down      - Command history");
-    VGA::println("  Ctrl+L       - Redraw screen, Ctrl+C - cancel line");
-    VGA::println("  Shift+PgUp/PgDn - Scrollback buffer");
-    VGA::println("  -- Linux-style tools --");
-    VGA::println("  grep <pat> <file>  - Print matching lines");
-    VGA::println("  head/tail <file> [n] - First/last n lines (default 10)");
-    VGA::println("  wc <file>          - Lines, words, bytes");
-    VGA::println("  cp/mv <src> <dst>  - Copy / rename a file");
-    VGA::println("  history            - Command history");
-    VGA::println("  man [command]      - One line description");
-    VGA::println("  which <command>    - Is it a shell builtin?");
+    VGA::println("commands");
+    VGA::println("  basics     help clear echo about");
+    VGA::println("  files      ls cat mkdir touch rm cp mv edit");
+    VGA::println("  text       grep head tail wc");
+    VGA::println("  packages   pkg update | avail | search | install | remove");
+    VGA::println("  processes  ps tasks top kill");
+    VGA::println("  system     free df hw sysinfo dmesg uptime date hostname");
+    VGA::println("  network    net ifconfig ping dns wget");
+    VGA::println("  rust       rust bench crc");
+    VGA::println("  other      mouse [on|off] panic <msg> reboot shutdown");
+    VGA::println("");
+    VGA::println("keys: tab completes, up/down is history, ctrl+l redraws,");
+    VGA::println("      ctrl+c drops the line, shift+pgup/pgdn scrolls back");
+    VGA::println("scripts in /bin run like commands (pkg installs them)");
 }
 
 void Commands::cmd_clear() { VGA::clear(); }
 void Commands::cmd_echo(const char* args) { VGA::println(args ? args : ""); }
 void Commands::cmd_about() {
-    VGA::print("ZilOS ");
+    VGA::print("zilOS ");
     VGA::print(ZILOS_VERSION_FULL);
-    VGA::println(" - Network Edition");
-    VGA::println("A pure CLI operating system with TCP/IP and a Rust core.");
-    VGA::println("Created for Zill.");
+    VGA::println("");
+    VGA::print("i386, freestanding c++ with a rust core, build ");
+    VGA::print(__DATE__);
+    VGA::println("");
+    VGA::println("no libc, no paging, no user mode. ata pio + rtl8139 only.");
+    VGA::println("install packages with 'pkg update' then 'pkg install <name>'.");
 }
 
 void Commands::cmd_date() {
@@ -1207,6 +1190,7 @@ static const char* const command_names[] = {
     "sleep", "sync", "ps", "top", "kill", "sysinfo", "vmstat", "debug",
     "rust", "bench", "crc",
     "grep", "head", "tail", "wc", "cp", "mv", "history", "man", "which",
+    "pkg", "tasks", "panic", "hw", "mouse", "run",
     0
 };
 

@@ -281,8 +281,8 @@ int Installer::screen_main() {
     };
 
     frame("ZilOS " ZILOS_VERSION " (" ZILOS_CODENAME ") System Setup");
-    center(4, "Welcome to ZilOS", C_FG, C_BG);
-    center(5, "A tiny 32-bit OS with TCP/IP and a Rust core", C_DIM, C_BG);
+    center(4, "zilOS setup", C_FG, C_BG);
+    center(5, "installs the kernel config and vfs onto the ata disk", C_DIM, C_BG);
     footer("UP/DOWN select   ENTER ok   1-4 shortcut   ESC quit");
 
     return menu(8, items, 4, 0);
@@ -308,7 +308,7 @@ bool Installer::screen_disk() {
     uint32_t mb = (sectors / 2048);
     VGA::itoa(mb, buf, 10);
 
-    center(7, "ATA drive detected on the primary IDE channel.", C_OK, C_BG);
+    center(7, "ata drive on the primary ide channel", C_OK, C_BG);
 
     VGA::set_color(VGA::entry_color(C_DIM, C_BG));
     VGA::set_cursor(BX + 6, 9);
@@ -320,7 +320,7 @@ bool Installer::screen_disk() {
     VGA::set_cursor(BX + 6, 11);
     VGA::print("Mode       : LBA28 / PIO");
 
-    center(13, "Everything on this disk will be overwritten.", C_BAD, C_BG);
+    center(13, "this overwrites the first 400 kb of that disk", C_BAD, C_BG);
     footer("ENTER continue   ESC back");
 
     char c = Keyboard::wait_get_char();
@@ -334,7 +334,7 @@ bool Installer::screen_confirm() {
     };
 
     frame("Setup - confirm");
-    center(4, "Ready to install", C_FG, C_BG);
+    center(4, "confirm", C_FG, C_BG);
 
     char buf[32];
     VGA::itoa(system_ram_mb, buf, 10);
@@ -369,7 +369,7 @@ bool Installer::screen_network() {
 
     while (true) {
         frame("Setup - network");
-        center(4, "Network configuration", C_FG, C_BG);
+        center(4, "network", C_FG, C_BG);
 
         if (!RTL8139::is_available()) {
             center(6, "No network card detected.", C_BAD, C_BG);
@@ -528,8 +528,8 @@ void Installer::screen_username() {
 
     while (true) {
         frame("Setup - user account");
-        center(4, "Create your administrator account", C_FG, C_BG);
-        center(6, "This becomes the shell user (whoami) and the prompt name.", C_DIM, C_BG);
+        center(4, "user account", C_FG, C_BG);
+        center(6, "becomes whoami and the prompt name", C_DIM, C_BG);
         footer("ENTER accept   ESC back");
 
         if (!prompt_text(9, "Username: ", name, 20, false)) return;
@@ -581,10 +581,10 @@ void Installer::screen_installing() {
 
 void Installer::screen_complete() {
     frame("Setup - finished");
-    center(6, "Installation complete", C_OK, C_BG);
-    center(8, "ZilOS " ZILOS_VERSION " is on the disk.", C_FG, C_BG);
-    center(10, "The next boot goes straight to the shell.", C_DIM, C_BG);
-    center(12, "Type 'help' to see every command.", C_DIM, C_BG);
+    center(6, "installed", C_OK, C_BG);
+    center(8, "zilOS " ZILOS_VERSION " written to the disk", C_FG, C_BG);
+    center(10, "next boot goes straight to the shell", C_DIM, C_BG);
+    center(12, "help lists commands, pkg update gets packages", C_DIM, C_BG);
     footer("ENTER boot ZilOS");
 
     while (Keyboard::wait_get_char() != '\n');

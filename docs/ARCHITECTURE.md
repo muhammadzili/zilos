@@ -38,6 +38,8 @@ GRUB (multiboot)
 - `scheduler.cpp` — task table + round-robin bookkeeping (no context switch yet)
 - `panic.cpp` — panic printer, CPU exception names, and the Rust panic hook
 - `log.cpp` — kernel log ring buffer that `dmesg` prints
+- `boot.cpp` — boot attempt counter in CMOS, safe mode, reboot
+- `process.cpp` — the process API (`Process::at/kill/...`) the task manager uses
 - `rust_fallback.cpp` — C++ stub for the Rust core symbols when `RUST=0`
 
 ### Architecture (`src/arch/i386/`)
@@ -55,6 +57,7 @@ GRUB (multiboot)
 - **Bus**: PCI config space scan (`bus/pci.cpp`)
 - **Serial**: 16550 UART on COM1, mirrors all VGA output (`serial/serial.cpp`)
 - **Clock**: CMOS RTC (`rtc/rtc.cpp`)
+- **Mouse**: PS/2 aux port, IRQ12, 3-byte packets, text-mode pointer
 
 ### File System (`src/fs/`)
 - `vfs.cpp` — 32 file slots of 4 KB, persisted to the ATA disk via the HAL
@@ -68,6 +71,8 @@ GRUB (multiboot)
 - `cli/shell.cpp` — line editing, history, tab completion, scrollback keys
 - `cli/commands.cpp` — command table, dispatch, tab completion
 - `cli/commands_rust.cpp` — the commands that call into the Rust core
+- `cli/commands_more.cpp` — pkg/tasks/panic/hw/mouse and the script runner
+- `cli/pkg.cpp` — package manager (index, install, remove, repo config)
 - `apps/installer.cpp` — setup wizard + unattended install
 - `apps/editor.cpp` — zedit
 

@@ -7,6 +7,8 @@ size_t VGA::row = 0;
 size_t VGA::column = 0;
 uint8_t VGA::color = 0;
 uint16_t* VGA::buffer = nullptr;
+uint16_t VGA::crtc = 0x3D4;
+uint32_t VGA::vid_base = 0xB8000;
 
 // scrollback: a ring of single lines (200 * 80 * 2 = 32 KB total).
 // The old version stored 100 whole screens and shifted 400 KB on every
@@ -27,7 +29,20 @@ void VGA::initialize() {
     row = 0;
     column = 0;
     color = entry_color(VGA_COLOR_WHITE, VGA_COLOR_BLACK);
-    buffer = (uint16_t*) 0xB8000;
+
+    // pick the CRTC/framebuffer the BIOS actually left us in. Equipment word
+    // bits 4-5 == 11b means MDA/HGC (mono, 0xB0000), everything else is
+    // colour VGA/EGA (0xB8000).
+    uint16_t equipment = 0;
+    asm volatile("movw 0x0410, %0" : "=r"(equipment));
+    if ((equipment & 0x30) == 0x30) {
+        crtc = 0x3B4;
+        vid_base = 0xB0000;
+    } else {
+        crtc = 0x3D4;
+        vid_base = 0xB8000;
+    }
+    buffer = (uint16_t*) vid_base;
     history_head = 0;
     history_count = 0;
     scroll_offset = 0;
@@ -288,6 +303,28 @@ void VGA::println_hex(uint32_t val) {
     sync_cursor();
 }
 
+uint16_t VGA::peek_cell(int x, int y) {
+    if (x < 0) x = 0;
+    if (y < 0) y = 0;
+    if (x >= (int)VGA_WIDTH) x = VGA_WIDTH - 1;
+    if (y >= (int)VGA_HEIGHT) y = VGA_HEIGHT - 1;
+    return buffer[y * VGA_WIDTH + x];
+}
+
+void VGA::poke_cell(int x, int y, uint16_t cell) {
+    if (x < 0) x = 0;
+    if (y < 0) y = 0;
+    if (x >= (int)VGA_WIDTH) x = VGA_WIDTH - 1;
+    if (y >= (int)VGA_HEIGHT) y = VGA_HEIGHT - 1;
+    buffer[y * VGA_WIDTH + x] = cell;
+}
+
+const char* VGA::video_kind() {
+    return (crtc == 0x3B4) ? "mda 80x25 mono" : "vga 80x25 color";
+}
+
+uint32_t VGA::video_base() { return vid_base; }
+
 void VGA::set_cursor(int x, int y) {
     column = x;
     row = y;
@@ -295,15 +332,15 @@ void VGA::set_cursor(int x, int y) {
 }
 
 void VGA::enable_cursor(uint8_t cursor_start, uint8_t cursor_end) {
-    outb(0x3D4, 0x0A);
-    outb(0x3D5, (inb(0x3D5) & 0xC0) | cursor_start);
-    outb(0x3D4, 0x0B);
-    outb(0x3D5, (inb(0x3D5) & 0xE0) | cursor_end);
+    outb(crtc, 0x0A);
+    outb(crtc + 1, (inb(crtc + 1) & 0xC0) | cursor_start);
+    outb(crtc, 0x0B);
+    outb(crtc + 1, (inb(crtc + 1) & 0xE0) | cursor_end);
 }
 
 void VGA::disable_cursor() {
-    outb(0x3D4, 0x0A);
-    outb(0x3D5, 0x20);
+    outb(crtc, 0x0A);
+    outb(crtc + 1, 0x20);
 }
 
 void VGA::update_cursor(int x, int y) {
@@ -313,10 +350,10 @@ void VGA::update_cursor(int x, int y) {
     if (y >= (int)VGA_HEIGHT) y = VGA_HEIGHT - 1;
 
     uint16_t pos = (uint16_t)(y * VGA_WIDTH + x);
-    outb(0x3D4, 0x0F);
-    outb(0x3D5, (uint8_t) (pos & 0xFF));
-    outb(0x3D4, 0x0E);
-    outb(0x3D5, (uint8_t) ((pos >> 8) & 0xFF));
+    outb(crtc, 0x0F);
+    outb(crtc + 1, (uint8_t) (pos & 0xFF));
+    outb(crtc, 0x0E);
+    outb(crtc + 1, (uint8_t) ((pos >> 8) & 0xFF));
 }
 
 void VGA::itoa(size_t val, char* buf, int base) {

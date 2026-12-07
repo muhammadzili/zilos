@@ -41,6 +41,35 @@ serial-console input and a browser build of the OS.
   the background, COM1 bridged to xterm.js over WebSocket, with Reset / Power
   cycle / Factory reset and quick-command buttons.
 
+
+### v1.2.1 test build 2 (unreleased)
+
+- **Package manager + repository.** `pkg update/avail/search/info/install/remove`
+  over plain HTTP, index and packages cached in the VFS, repo url in
+  `/etc/pkg/repo.conf` (also `pkg repo <url>`). Public repo:
+  http://pkg.hasuite.me/zilos, 14 packages, scripts and files only.
+- **Script runner.** `type=script` packages land in `/bin/<name>` and run line
+  by line through the shell (`$*`, `$1..$9`, `#` comments, max 3 levels deep).
+- **Task manager** (`tasks`): arrow keys, `k` to kill, `q` to quit, built on a
+  small `Process::` API (`count/at/find/kill/state_name`) instead of poking PCB
+  structs.
+- **Panic mode**: red screen with reason, error code, eip, the full register
+  block, cr0/cr2/cr3 and the boot attempt counter; state mirrored to COM1 and
+  `/var/log/panic.log`; `R` reboots, `H` halts, `panic trap` faults on purpose.
+- **Failover / safe mode**: boot attempts live in CMOS scratch RAM (with
+  inverted copies), three failures in a row boot minimal (no installer, no nic,
+  no mouse) and say so; the counter resets only after the shell has been up for
+  15 s, so a panic loop cannot clear its own history.
+- **Hardware compatibility**: ps/2 keyboard now detects and translates scancode
+  set 2, the ps/2 aux mouse is initialised with a text-mode pointer
+  (`mouse on`), and the vga driver picks its CRTC/framebuffer from the BDA
+  (vga/ega 0xB8000 or mda 0xB0000).
+- **Text pass**: help, about, banner and installer copy rewritten in plain
+  language (dropped the marketing tone), MOTD is a file (`/etc/motd`) so a
+  package can replace it.
+- Removed the browser terminal (web/) and its tunnel; package repo lives on
+  pkg.hasuite.me instead.
+
 ## v1.2.0 "Nova" — 2026-12-07
 
 The first release with a Rust core, working hardware clocks, headless

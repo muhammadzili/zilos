@@ -38,7 +38,7 @@ extern "C" void isr_handler(registers* r) {
         VGA::println_hex(r->eip);
 
         (void)detail;
-        Panic::halt(buf);
+        Panic::halt(buf, r);
     }
 }
 

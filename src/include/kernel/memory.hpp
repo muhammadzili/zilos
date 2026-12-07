@@ -53,6 +53,7 @@ public:
     static void free(void* ptr);
     static uint32_t get_used();
     static uint32_t get_free();
+    static uint32_t get_size();
     static bool is_ready();
 };
 

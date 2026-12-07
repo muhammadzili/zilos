@@ -3,6 +3,9 @@
 #include "drivers/input/keyboard.hpp"
 #include "user/cli/commands.hpp"
 #include "utils/version.hpp"
+#include "fs/vfs.hpp"
+#include "kernel/boot.hpp"
+#include "arch/i386/timer.hpp"
 
 char Shell::buffer[BUFFER_SIZE];
 size_t Shell::buffer_pos = 0;
@@ -34,11 +37,18 @@ void Shell::init() {
     VGA::clear();
 
     VGA::set_color(VGA::entry_color(11, 0));
-    VGA::print("=== ZilOS ");
+    VGA::print("zilOS ");
     VGA::print(ZILOS_VERSION_FULL);
-    VGA::println(" ===");
+    VGA::println("");
     VGA::set_color(VGA::entry_color(7, 0));
-    VGA::println("Type 'help' for commands. 'rust' to poke the malware-free core.");
+
+    // /etc/motd is a package-installable file; keep the default short
+    VFile* motd = VFS::get_file("/etc/motd");
+    if (motd && !motd->is_dir && motd->size > 0) {
+        VGA::println(motd->content);
+    } else {
+        VGA::println("help for commands, pkg update for packages");
+    }
     VGA::println("");
     print_prompt();
 }
@@ -237,7 +247,16 @@ void Shell::handle_input(char c) {
 
 // run: infinite loop for keyboard input unless we exit idc
 void Shell::run() {
+    bool marked_ok = false;
+
     while (!should_exit) {
+        // a boot only counts as healthy once the shell has survived a bit;
+        // otherwise a panic loop would reset its own counter
+        if (!marked_ok && Timer::uptime_seconds() > 15) {
+            Boot::mark_ok();
+            marked_ok = true;
+        }
+
         char c = Keyboard::get_char();
         if (c != 0) {
             handle_input(c);

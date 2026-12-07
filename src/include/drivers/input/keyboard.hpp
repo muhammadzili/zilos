@@ -41,6 +41,9 @@ public:
     /// number of characters waiting
     static uint32_t pending();
 
+    /// detected PS/2 scancode set (1 = translated, 2 = native AT)
+    static uint8_t set();
+
     static bool is_shift_pressed;
     static bool is_ctrl_pressed;
 
