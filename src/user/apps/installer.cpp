@@ -282,7 +282,7 @@ int Installer::screen_main() {
 
     frame("ZilOS " ZILOS_VERSION " (" ZILOS_CODENAME ") System Setup");
     center(4, "zilOS setup", C_FG, C_BG);
-    center(5, "installs the kernel config and vfs onto the ata disk", C_DIM, C_BG);
+    center(5, "writes config + vfs to the ata disk", C_DIM, C_BG);
     footer("UP/DOWN select   ENTER ok   1-4 shortcut   ESC quit");
 
     return menu(8, items, 4, 0);
@@ -290,14 +290,14 @@ int Installer::screen_main() {
 
 bool Installer::screen_disk() {
     frame("Setup - target disk");
-    center(4, "Disk check", C_FG, C_BG);
+    center(4, "disk", C_FG, C_BG);
 
     char buf[64];
 
     if (!ATA::is_present()) {
-        center(7, "No ATA drive detected.", C_BAD, C_BG);
-        center(9, "ZilOS needs a disk on the IDE controller to install.", C_DIM, C_BG);
-        center(10, "In VirtualBox: Storage -> Controller IDE -> add a VDI.", C_DIM, C_BG);
+        center(7, "no ata drive", C_BAD, C_BG);
+        center(9, "attach one on the ide controller", C_DIM, C_BG);
+        center(10, "virtualbox: storage > ide > add disk", C_DIM, C_BG);
         footer("ENTER back");
         Keyboard::wait_get_char();
         return false;
@@ -308,17 +308,17 @@ bool Installer::screen_disk() {
     uint32_t mb = (sectors / 2048);
     VGA::itoa(mb, buf, 10);
 
-    center(7, "ata drive on the primary ide channel", C_OK, C_BG);
+    center(7, "ata drive ok", C_OK, C_BG);
 
     VGA::set_color(VGA::entry_color(C_DIM, C_BG));
     VGA::set_cursor(BX + 6, 9);
-    VGA::print("Device     : ata-master");
+    VGA::print("device   : ata-master");
     VGA::set_cursor(BX + 6, 10);
-    VGA::print("Capacity   : ");
+    VGA::print("size     : ");
     VGA::print(buf);
     VGA::print(" MB");
     VGA::set_cursor(BX + 6, 11);
-    VGA::print("Mode       : LBA28 / PIO");
+    VGA::print("mode     : lba28 pio");
 
     center(13, "this overwrites the first 400 kb of that disk", C_BAD, C_BG);
     footer("ENTER continue   ESC back");
@@ -341,18 +341,18 @@ bool Installer::screen_confirm() {
 
     VGA::set_color(VGA::entry_color(C_DIM, C_BG));
     VGA::set_cursor(BX + 8, 7);
-    VGA::print("RAM        : ");
+    VGA::print("ram      : ");
     VGA::print(buf);
     VGA::print(" MB");
 
     VGA::set_cursor(BX + 8, 8);
-    VGA::print("Target     : ata-master (first 400 KB of the disk)");
+    VGA::print("target   : ata-master, first 400 kb");
 
     VGA::set_cursor(BX + 8, 9);
-    VGA::print("Filesystem : ZilOS VFS (32 slots x 4 KB)");
+    VGA::print("fs       : vfs, 64 slots x 4 kb");
 
     VGA::set_cursor(BX + 8, 10);
-    VGA::print("Network    : configured in the next step");
+    VGA::print("net      : next step");
 
     footer("UP/DOWN select   ENTER ok   ESC back");
 
@@ -395,13 +395,13 @@ bool Installer::screen_network() {
                 ip_to_str(net_config.gateway, gw);
 
                 clear_body();
-                center(7, "DHCP configuration successful", C_OK, C_BG);
+                center(7, "dhcp ok", C_OK, C_BG);
                 VGA::set_color(VGA::entry_color(C_DIM, C_BG));
                 VGA::set_cursor(BX + 10, 10);
-                VGA::print("IP      : ");
+                VGA::print("ip: ");
                 VGA::print(ip);
                 VGA::set_cursor(BX + 10, 11);
-                VGA::print("Gateway : ");
+                VGA::print("gw: ");
                 VGA::print(gw);
                 footer("ENTER continue");
                 Keyboard::wait_get_char();
@@ -411,7 +411,7 @@ bool Installer::screen_network() {
                 return true;
             }
 
-            center(18, "DHCP failed, try static or skip.", C_BAD, C_BG);
+            center(18, "dhcp failed", C_BAD, C_BG);
             footer("ENTER back");
             Keyboard::wait_get_char();
             continue;
@@ -421,7 +421,7 @@ bool Installer::screen_network() {
             char ip[20] = "", gw[20] = "", sn[20] = "", dns[20] = "";
 
             clear_body();
-            center(4, "Static IPv4 configuration", C_FG, C_BG);
+            center(4, "static ip", C_FG, C_BG);
             footer("ENTER accept   ESC abort");
 
             if (!prompt_text(7, "IP      : ", ip, 16, true)) continue;
@@ -432,14 +432,14 @@ bool Installer::screen_network() {
             if (!ip_parse(ip, net_config.ip) ||
                 !ip_parse(sn, net_config.subnet) ||
                 !ip_parse(gw, net_config.gateway)) {
-                center(16, "Invalid address, try again.", C_BAD, C_BG);
+                center(16, "bad address", C_BAD, C_BG);
                 footer("ENTER back");
                 Keyboard::wait_get_char();
                 continue;
             }
             if (dns[0]) {
                 if (!ip_parse(dns, net_config.dns)) {
-                    center(16, "Invalid DNS address, try again.", C_BAD, C_BG);
+                    center(16, "bad dns address", C_BAD, C_BG);
                     footer("ENTER back");
                     Keyboard::wait_get_char();
                     continue;
@@ -454,7 +454,7 @@ bool Installer::screen_network() {
             for (int i = 0; i < 7; i++) g_network_method[i] = m[i];
             write_network_config(true);
 
-            center(16, "Static configuration saved.", C_OK, C_BG);
+            center(16, "saved", C_OK, C_BG);
             footer("ENTER continue");
             Keyboard::wait_get_char();
             return true;
@@ -474,35 +474,35 @@ void Installer::screen_sysinfo() {
 
     VGA::set_color(VGA::entry_color(C_DIM, C_BG));
     VGA::set_cursor(BX + 4, 4);
-    VGA::print("Kernel    : ZilOS " ZILOS_VERSION " (" ZILOS_CODENAME ")");
+    VGA::print("kernel   : zilOS " ZILOS_VERSION);
 
     VGA::set_cursor(BX + 4, 5);
-    VGA::print("Build     : ");
+    VGA::print("build    : ");
     VGA::print(__DATE__);
 
     VGA::set_cursor(BX + 4, 6);
-    VGA::print("Arch      : i386 (32-bit, ring 0)");
+    VGA::print("arch     : i386");
 
     VGA::set_cursor(BX + 4, 7);
-    VGA::print("RAM       : ");
+    VGA::print("ram      : ");
     VGA::itoa(system_ram_mb, buf, 10);
     VGA::print(buf);
     VGA::print(" MB");
 
     VGA::set_cursor(BX + 4, 8);
-    VGA::print("Disk      : ");
+    VGA::print("disk     : ");
     VGA::print(ATA::is_present() ? "ATA PIO (IDE)" : "none");
 
     VGA::set_cursor(BX + 4, 9);
-    VGA::print("Network   : ");
+    VGA::print("net      : ");
     VGA::print(RTL8139::is_available() ? "RTL8139" : "none");
 
     VGA::set_cursor(BX + 4, 10);
-    VGA::print("Serial    : COM1 (mirrors the screen)");
+    VGA::print("serial   : com1");
 
     DateTime dt;
     VGA::set_cursor(BX + 4, 11);
-    VGA::print("RTC       : ");
+    VGA::print("rtc      : ");
     if (RTC::read(&dt)) {
         char stamp[32];
         RTC::format(dt, stamp);
@@ -512,12 +512,12 @@ void Installer::screen_sysinfo() {
     }
 
     VGA::set_cursor(BX + 4, 12);
-    VGA::print("Rust core : ");
+    VGA::print("rust     : ");
     VGA::print(zilos_rust_available() ? zilos_rust_version() : "not linked (C++ stub)");
 
     VGA::set_cursor(BX + 4, 14);
     VGA::set_color(VGA::entry_color(C_DIM, C_BG));
-    VGA::print("Files live in RAM until 'save' writes them to the disk.");
+    VGA::print("files live in ram until save/sync.");
 
     footer("any key back");
     Keyboard::wait_get_char();
@@ -528,8 +528,8 @@ void Installer::screen_username() {
 
     while (true) {
         frame("Setup - user account");
-        center(4, "user account", C_FG, C_BG);
-        center(6, "becomes whoami and the prompt name", C_DIM, C_BG);
+        center(4, "user", C_FG, C_BG);
+        center(6, "becomes whoami + prompt", C_DIM, C_BG);
         footer("ENTER accept   ESC back");
 
         if (!prompt_text(9, "Username: ", name, 20, false)) return;
@@ -560,7 +560,7 @@ void Installer::screen_installing() {
 
         VGA::set_color(VGA::entry_color(C_OK, C_BG));
         VGA::set_cursor(BX + 4, 12 + step);
-        VGA::print("[ok] ");
+        VGA::print("ok ");
         VGA::set_color(VGA::entry_color(C_DIM, C_BG));
         VGA::print(steps[step]);
         VGA::sync_cursor();
@@ -573,7 +573,7 @@ void Installer::screen_installing() {
 
     VGA::set_color(VGA::entry_color(ok ? C_OK : C_BAD, C_BG));
     VGA::set_cursor(BX + 4, 19);
-    VGA::print(ok ? "Configuration written to the disk." : "Disk write FAILED (read-only?)");
+    VGA::print(ok ? "config written" : "disk write failed");
 
     footer("please wait");
     Timer::sleep_ms(400);
@@ -583,8 +583,8 @@ void Installer::screen_complete() {
     frame("Setup - finished");
     center(6, "installed", C_OK, C_BG);
     center(8, "zilOS " ZILOS_VERSION " written to the disk", C_FG, C_BG);
-    center(10, "next boot goes straight to the shell", C_DIM, C_BG);
-    center(12, "help lists commands, pkg update gets packages", C_DIM, C_BG);
+    center(10, "next boot goes to the shell", C_DIM, C_BG);
+    center(12, "help | pkg update", C_DIM, C_BG);
     footer("ENTER boot ZilOS");
 
     while (Keyboard::wait_get_char() != '\n');
@@ -675,7 +675,7 @@ bool Installer::run() {
 
 // run_unattended: used by the CI smoke test and `multiboot ... autoinstall`.
 void Installer::run_unattended() {
-    VGA::println("Unattended install starting...");
+    VGA::println("install: auto");
     Log::add("unattended install: probing network");
 
     g_network_ok = false;
@@ -697,10 +697,11 @@ void Installer::run_unattended() {
 
     bool saved = VFS::save_to_disk();
 
-    VGA::print("Unattended install done. network=");
+    VGA::print("install: ");
+    VGA::print(saved ? "ok" : "fail");
+    VGA::print(" (net=");
     VGA::print(g_network_ok ? "dhcp" : "none");
-    VGA::print(", disk write=");
-    VGA::println(saved ? "ok" : "FAILED");
+    VGA::println(")");
 
     Log::add(saved ? "unattended install: config saved to disk"
                    : "unattended install: disk write FAILED");

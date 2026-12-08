@@ -43,7 +43,6 @@ void RTL8139::get_mac(uint8_t* mac_out) {
 // init: find pci device and config the nic fr
 bool RTL8139::init() {
     if (!PCI::find_device(RTL8139_VENDOR, RTL8139_DEVICE, &dev)) {
-        VGA::println("[NIC] Hardware not detected.");
         available = false;
         return false;
     }

@@ -65,9 +65,9 @@ run_case() {
 
 # scenario 1: live session (CD only, no disk)
 run_case live "$(cat <<'EOF'
-ZilOS successfully booted.
-No ATA disk attached - starting a LIVE session.
-Rust core: 4/4 checks passed
+booted.
+no disk: live session, ram only
+rust: 4/4 ok
 EOF
 )" -cdrom zilos.iso -boot d "${NIC[@]}"
 
@@ -76,10 +76,10 @@ rm -f build/test-disk.img
 dd if=/dev/zero of=build/test-disk.img bs=1M count=64 status=none
 
 run_case install "$(cat <<'EOF'
-Unattended install starting...
-Unattended install done.
-ZilOS successfully booted.
-Rust core: 4/4 checks passed
+install: auto
+install: ok
+booted.
+rust: 4/4 ok
 EOF
 )" -cdrom zilos-autoinstall.iso -boot d "${NIC[@]}" \
     -drive file=build/test-disk.img,format=raw,index=0,media=disk,if=ide

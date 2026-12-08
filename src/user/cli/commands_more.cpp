@@ -60,16 +60,17 @@ void Commands::cmd_pkg(const char* args) {
     split_first(args ? args : "", sub, sizeof(sub), &rest);
 
     if (!sub[0] || m_eq(sub, "help")) {
-        VGA::println("usage: pkg <command> [args]");
-        VGA::println("  update            fetch the package index");
-        VGA::println("  list              installed packages");
-        VGA::println("  avail             everything in the index (* = installed)");
-        VGA::println("  search <text>     search names and summaries");
-        VGA::println("  info <pkg>        package details");
-        VGA::println("  install <pkg>     download and install");
-        VGA::println("  remove <pkg>      uninstall");
-        VGA::println("  repo              show the repository url");
-        VGA::println("  repo <url>        change it (also /etc/pkg/repo.conf)");
+        VGA::print("usage: pkg <cmd>");
+        VGA::println("");
+        VGA::println("  update      fetch index");
+        VGA::println("  list        installed");
+        VGA::println("  avail       index (* installed)");
+        VGA::println("  search <t>  search");
+        VGA::println("  info <p>    details");
+        VGA::println("  install <p> download+install");
+        VGA::println("  remove <p>  uninstall");
+        VGA::println("  repo        show repo url");
+        VGA::println("  repo <url>  set it (/etc/pkg/repo.conf)");
         return;
     }
 
@@ -92,7 +93,7 @@ void Commands::cmd_pkg(const char* args) {
         return;
     }
 
-    VGA::print("pkg: unknown command: ");
+    VGA::print("pkg: ? ");
     VGA::println(sub);
 }
 
@@ -167,7 +168,7 @@ void Commands::cmd_tasks() {
             VGA::println(status);
             VGA::set_color(VGA::entry_color(7, 0));
         } else {
-            VGA::println("no scheduler context switch yet: tasks here are bookkeeping");
+            VGA::println("note: no ctx switch yet, counters only");
         }
 
         char c = Keyboard::wait_get_char();
@@ -230,15 +231,15 @@ void Commands::cmd_panic(const char* args) {
     }
 
     if (args && args[0] && m_eq(args, "trap")) {
-        VGA::println("panic: triggering an invalid opcode (#ud) on purpose");
+        VGA::println("panic: ud2");
         asm volatile("ud2");
         return;
     }
 
     if (!args || !args[0]) {
-        VGA::println("usage: panic <message>   stop the kernel, show the panic screen");
-        VGA::println("       panic trap        fault on purpose (#ud), full register dump");
-        VGA::println("       panic log         last panic from /var/log/panic.log");
+        VGA::println("usage: panic <msg>   stop + show panic screen");
+        VGA::println("       panic trap    fault on purpose, full dump");
+        VGA::println("       panic log     last panic from disk");
         return;
     }
 
@@ -248,13 +249,13 @@ void Commands::cmd_panic(const char* args) {
 void Commands::cmd_hw() {
     char buf[16];
 
-    VGA::println("cpu / memory");
-    VGA::print("  ram        : ");
+    VGA::println("mem");
+    VGA::print("  ram     ");
     VGA::itoa(system_ram_mb, buf, 10);
     VGA::print(buf);
     VGA::println(" mb");
 
-    VGA::print("  frames     : ");
+    VGA::print("  frames  ");
     VGA::itoa(Memory::PMM::get_free_frames(), buf, 10);
     VGA::print(buf);
     VGA::print(" free / ");
@@ -262,60 +263,60 @@ void Commands::cmd_hw() {
     VGA::print(buf);
     VGA::println(" total");
 
-    VGA::print("  heap       : ");
+    VGA::print("  heap    ");
     VGA::itoa(Memory::Heap::get_used(), buf, 10);
     VGA::print(buf);
     VGA::print(" used / ");
     VGA::itoa(Memory::Heap::get_size(), buf, 10);
     VGA::print(buf);
-    VGA::println(" bytes");
+    VGA::println("");
 
     VGA::println("");
     VGA::println("video");
-    VGA::print("  mode       : ");
+    VGA::print("  mode    ");
     VGA::println(VGA::video_kind());
-    VGA::print("  base       : 0x");
+    VGA::print("  base    0x");
     VGA::print_hex(VGA::video_base());
     VGA::println("");
 
     VGA::println("");
     VGA::println("input");
-    VGA::print("  keyboard   : set ");
+    VGA::print("  kbd     set ");
     VGA::itoa(Keyboard::set(), buf, 10);
     VGA::print(buf);
-    VGA::println(" (ps/2, irq1)");
-    VGA::print("  mouse      : ");
-    VGA::println(Mouse::present() ? "ps/2 aux present (irq12)" : "not detected");
+    VGA::println(" (ps/2)");
+    VGA::print("  mouse   ");
+    VGA::println(Mouse::present() ? "ps/2 aux (irq12)" : "none");
 
     VGA::println("");
-    VGA::println("storage / network");
-    VGA::print("  ata        : ");
-    VGA::println(ATA::is_present() ? "present (pio, lba28)" : "none");
-    VGA::print("  nic        : ");
+    VGA::println("io");
+    VGA::print("  ata     ");
+    VGA::println(ATA::is_present() ? "pio lba28" : "none");
+    VGA::print("  nic     ");
     VGA::println(RTL8139::is_available() ? "rtl8139" : "none");
 
     VGA::println("");
     VGA::println("boot");
-    VGA::print("  attempts   : ");
+    VGA::print("  tries   ");
     VGA::itoa(Boot::attempts(), buf, 10);
     VGA::print(buf);
-    VGA::println(" (3 fails -> safe mode)");
-    VGA::print("  safe mode  : ");
+    VGA::println(" (3 = safe mode)");
+    VGA::print("  safe    ");
     VGA::println(Boot::safe_mode() ? "yes" : "no");
-    VGA::print("  last crash : ");
+    VGA::print("  crashed ");
     VGA::println(Boot::crashed_last_boot() ? "yes" : "no");
-    VGA::print("  panic log  : ");
+    VGA::print("  log     ");
     VGA::println(VFS::get_file("/var/log/panic.log") ? "present" : "none");
 
     VGA::println("");
-    VGA::print("rust core  : ");
+    VGA::print("rust    ");
     VGA::println(zilos_rust_available() ? zilos_rust_version() : "not linked");
 }
 
 void Commands::cmd_mouse(const char* args) {
     if (args && args[0] && m_eq(args, "on")) {
         Mouse::set_pointer(true);
-        VGA::println("mouse: pointer on (text mode block)");
+        VGA::println("mouse: pointer on");
         return;
     }
     if (args && args[0] && m_eq(args, "off")) {
@@ -325,7 +326,7 @@ void Commands::cmd_mouse(const char* args) {
     }
 
     if (!Mouse::present()) {
-        VGA::println("mouse: no ps/2 aux device");
+        VGA::println("mouse: none");
         return;
     }
 
@@ -336,10 +337,10 @@ void Commands::cmd_mouse(const char* args) {
     VGA::print(" y=");
     VGA::itoa(Mouse::y(), buf, 10);
     VGA::print(buf);
-    VGA::print(" buttons=");
+    VGA::print(" btn=");
     VGA::print(Mouse::left() ? "L" : "-");
     VGA::println(Mouse::right() ? "R" : "-");
-    VGA::print("pointer: ");
+    VGA::print("ptr: ");
     VGA::println(Mouse::pointer_enabled() ? "on" : "off (mouse on)");
 }
 
@@ -400,7 +401,7 @@ bool Commands::run_script(const char* name, const char* args) {
     if (!f || f->is_dir) return false;
 
     if (g_script_depth >= 3) {
-        VGA::println("sh: script nesting too deep");
+        VGA::println("sh: too deep");
         return true;
     }
     g_script_depth++;
@@ -435,7 +436,7 @@ bool Commands::run_script(const char* name, const char* args) {
 
             if (cmd[0]) {
                 if (m_eq(cmd, "run")) {
-                    VGA::println("sh: nested run is not allowed");
+                    VGA::println("sh: no nested run");
                 } else {
                     Commands::execute(cmd, q);
                 }

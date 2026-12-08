@@ -69,8 +69,8 @@ jobs:
           rm -f build-no-rust.log
           timeout 45 qemu-system-i386 -m 64 -cdrom zilos.iso -boot d \
             -display none -serial file:build-no-rust.log -no-reboot || true
-          grep -q "ZilOS successfully booted." build-no-rust.log
-          grep -q "Rust core: not linked" build-no-rust.log
+          grep -q "booted." build-no-rust.log
+          grep -q "rust: not linked" build-no-rust.log
           echo "RUST=0 build boots and reports the stub correctly"
 
       - name: Upload log

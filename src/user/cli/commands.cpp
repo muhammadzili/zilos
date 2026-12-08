@@ -200,33 +200,27 @@ void Commands::execute(const char* cmd, const char* args) {
 }
 
 void Commands::cmd_help() {
-    VGA::println("commands");
-    VGA::println("  basics     help clear echo about");
-    VGA::println("  files      ls cat mkdir touch rm cp mv edit");
-    VGA::println("  text       grep head tail wc");
-    VGA::println("  packages   pkg update | avail | search | install | remove");
-    VGA::println("  processes  ps tasks top kill");
-    VGA::println("  system     free df hw sysinfo dmesg uptime date hostname");
-    VGA::println("  network    net ifconfig ping dns wget");
-    VGA::println("  rust       rust bench crc");
-    VGA::println("  other      mouse [on|off] panic <msg> reboot shutdown");
+    VGA::println("files   ls cat mkdir touch rm cp mv edit");
+    VGA::println("text    grep head tail wc man which");
+    VGA::println("pkg     pkg update|avail|search|info|install|remove|repo");
+    VGA::println("proc    ps tasks top kill");
+    VGA::println("sys     free df hw sysinfo dmesg date uptime hostname cpu");
+    VGA::println("net     net ifconfig ping dns wget");
+    VGA::println("rust    rust bench crc");
+    VGA::println("misc    mouse [on|off] panic <msg> sleep <ms> reboot shutdown");
     VGA::println("");
-    VGA::println("keys: tab completes, up/down is history, ctrl+l redraws,");
-    VGA::println("      ctrl+c drops the line, shift+pgup/pgdn scrolls back");
-    VGA::println("scripts in /bin run like commands (pkg installs them)");
+    VGA::println("tab complete  up/down history  ctrl+l redraw  ctrl+c cancel");
+    VGA::println("scripts in /bin run as commands (pkg installs them)");
 }
 
 void Commands::cmd_clear() { VGA::clear(); }
 void Commands::cmd_echo(const char* args) { VGA::println(args ? args : ""); }
 void Commands::cmd_about() {
     VGA::print("zilOS ");
-    VGA::print(ZILOS_VERSION_FULL);
-    VGA::println("");
-    VGA::print("i386, freestanding c++ with a rust core, build ");
-    VGA::print(__DATE__);
-    VGA::println("");
-    VGA::println("no libc, no paging, no user mode. ata pio + rtl8139 only.");
-    VGA::println("install packages with 'pkg update' then 'pkg install <name>'.");
+    VGA::println(ZILOS_VERSION_FULL);
+    VGA::println("i386, c++ + rust, no libc");
+    VGA::print("build ");
+    VGA::println(__DATE__);
 }
 
 void Commands::cmd_date() {
@@ -237,7 +231,7 @@ void Commands::cmd_date() {
         char buf[8];
         itoa(dt.year, buf, 10);
         VGA::println(stamp);
-        VGA::print("(CMOS RTC read, year ");
+        VGA::print("rtc ");
         VGA::print(buf);
         VGA::println(")");
     } else {
@@ -245,7 +239,7 @@ void Commands::cmd_date() {
         char buf[16];
         itoa(Timer::uptime_seconds(), buf, 10);
         VGA::print(buf);
-        VGA::println("s of wall-clock time elapsed.");
+        VGA::println("s");
     }
 }
 
@@ -326,22 +320,22 @@ void Commands::cmd_sleep_cmd(const char* args) {
 }
 
 void Commands::cmd_touch(const char* args) {
-    if (!args[0]) { VGA::println("Usage: touch <filename>"); return; }
+    if (!args[0]) { VGA::println("usage: touch <file>"); return; }
     if (VFS::create_file(args, false)) {
-        VGA::println("File created.");
+        VGA::println("created");
         VFS::save_to_disk();
     } else {
-        VGA::println("Error: Creation failed or file already exists.");
+        VGA::println("touch: exists or disk full");
     }
 }
 
 void Commands::cmd_mkdir(const char* args) {
-    if (!args[0]) { VGA::println("Usage: mkdir <folder_name>"); return; }
+    if (!args[0]) { VGA::println("usage: mkdir <dir>"); return; }
     if (VFS::create_file(args, true)) {
-        VGA::print("Directory created: "); VGA::println(args);
+        VGA::print("dir: "); VGA::println(args);
         VFS::save_to_disk();
     } else {
-        VGA::println("Error: No space left or name already exists!");
+        VGA::println("mkdir: exists or disk full");
     }
 }
 
@@ -370,64 +364,64 @@ void Commands::cmd_ls() {
 }
 
 void Commands::cmd_install() {
-    VGA::println("Installing ZilOS to disk...");
+    VGA::println("install:");
     
     if (!ATA::is_present()) {
-        VGA::println("  [FAIL] No ATA drive detected! Check Proxmox Bus Type (must be IDE).");
+        VGA::println("  fail: no ata drive (attach it on ide)");
         return;
     }
 
     char buf[16];
     uint32_t data_sz = sizeof(VFile) * MAX_FILES;
     itoa(data_sz, buf, 10);
-    VGA::print("  VFS data size: "); VGA::print(buf); VGA::println(" bytes");
+    VGA::print("  vfs "); VGA::print(buf); VGA::println(" bytes");
     
     uint32_t sectors = (data_sz / 512) + 1;
     itoa(sectors, buf, 10);
-    VGA::print("  Sectors needed: "); VGA::println(buf);
+    VGA::print("  sectors "); VGA::println(buf);
     
     if (VFS::save_to_disk()) {
-        VGA::println("  [OK] Data written to disk successfully!");
+        VGA::println("  ok: written");
     } else {
-        VGA::println("  [FAIL] Write failed! Drive exists but is not responding.");
+        VGA::println("  fail: write");
     }
 }
 
 void Commands::cmd_save() {
-    VGA::print("Saving VFS to disk... ");
+    VGA::print("save: ");
     if (VFS::save_to_disk()) {
-        VGA::println("[OK]");
+        VGA::println("ok");
     } else {
-        VGA::println("[FAIL] - ATA drive not detected.");
+        VGA::println("fail: no ata");
     }
 }
 
 void Commands::cmd_cat(const char* args) {
-    if (!args[0]) { VGA::println("Usage: cat <file_name>"); return; }
+    if (!args[0]) { VGA::println("usage: cat <file>"); return; }
     VFile* f = VFS::get_file(args);
     if (f) {
         if (f->is_dir) {
-            VGA::println("Error: Is a directory");
+            VGA::println("cat: is a dir");
         } else {
             VGA::println(f->content);
         }
     } else {
-        VGA::println("Error: File not found");
+        VGA::println("not found");
     }
 }
 
 void Commands::cmd_rm(const char* args) {
     if (!args[0]) { VGA::println("Usage: rm <name>"); return; }
     if (VFS::delete_file(args)) {
-        VGA::println("File/Folder removed!");
+        VGA::println("removed");
         VFS::save_to_disk();
     } else {
-        VGA::println("Error: File not found");
+        VGA::println("not found");
     }
 }
 
 void Commands::cmd_edit(const char* args) {
-    if (!args[0]) { VGA::println("Usage: edit <file_name>"); return; }
+    if (!args[0]) { VGA::println("usage: edit <file>"); return; }
     Editor::start(args);
 }
 
@@ -452,7 +446,7 @@ void Commands::cmd_cpu() {
     vendor[11] = (ecx >> 24) & 0xFF;
     vendor[12] = '\0';
     
-    VGA::print("CPU Vendor String: ");
+    VGA::print("cpu: ");
     VGA::println(vendor);
     
     // Core count from CPUID 1
@@ -461,65 +455,47 @@ void Commands::cmd_cpu() {
     if (logical_cores == 0) logical_cores = 1;
     
     itoa(logical_cores, vendor, 10);
-    VGA::print("Logical Cores   : ");
+    VGA::print("cores: ");
     VGA::println(vendor);
 }
 
 void Commands::cmd_memory() {
     char buf[16];
-    itoa(system_ram_mb, buf, 10);
-
-    VGA::println("RAM Information (Read via GRUB Multiboot):");
-    VGA::print("Total Physical Memory : ");
-    VGA::print(buf);
-    VGA::println(" MB");
-
-    VGA::print("Tracked by PMM        : ");
-    itoa(Memory::PMM::get_tracked_bytes() / (1024 * 1024), buf, 10);
-    VGA::print(buf);
-    VGA::println(" MB");
-
-    VGA::print("Page frames           : ");
-    itoa(Memory::PMM::get_total_frames(), buf, 10);
-    VGA::print(buf); VGA::print(" total / ");
-    itoa(Memory::PMM::get_free_frames(), buf, 10);
-    VGA::print(buf); VGA::println(" free");
-
-    VGA::print("Kernel heap           : ");
-    itoa(Memory::Heap::get_used(), buf, 10);
-    VGA::print(buf); VGA::print(" bytes used / ");
-    itoa(Memory::Heap::get_free(), buf, 10);
-    VGA::print(buf); VGA::println(" bytes free");
+    VGA::println("ram");
+    VGA::print("  total   ");
+    VGA::itoa(system_ram_mb, buf, 10);
+    VGA::print(buf); VGA::println(" mb");
+    VGA::print("  pmm     ");
+    VGA::itoa(Memory::PMM::get_free_frames(), buf, 10);
+    VGA::print(buf); VGA::print(" free / ");
+    VGA::itoa(Memory::PMM::get_total_frames(), buf, 10);
+    VGA::print(buf); VGA::println(" frames");
+    VGA::print("  heap    ");
+    VGA::itoa(Memory::Heap::get_used(), buf, 10);
+    VGA::print(buf); VGA::print(" / ");
+    VGA::itoa(Memory::Heap::get_size(), buf, 10);
+    VGA::print(buf); VGA::println(" b");
 }
 
 void Commands::cmd_storage() {
     char buf[16];
     size_t used = VFS::get_used_storage();
-    itoa(used, buf, 10);
-    VGA::println("Storage Information (VFS RAM Disk):");
-    VGA::print("Used Storage: ");
-    VGA::print(buf);
-    VGA::print(" bytes (");
-    itoa(used / (1024 * 1024), buf, 10);
-    VGA::print(buf);
-    VGA::println(" MB)");
-    
-    uint32_t total_capacity = MAX_FILES * (sizeof(VFile));
-    itoa(total_capacity, buf, 10);
-    VGA::print("Total VFS Capacity: ");
-    VGA::print(buf);
-    VGA::print(" bytes (");
-    itoa(total_capacity / (1024 * 1024), buf, 10);
-    VGA::print(buf);
-    VGA::println(" MB)");
-    
-    if (total_capacity > 0) {
-        uint32_t pct = (used * 100) / total_capacity;
-        itoa(pct, buf, 10);
-        VGA::print("Usage Percentage: ");
-        VGA::print(buf);
-        VGA::println("%");
-    }
+    uint32_t cap = MAX_FILES * (uint32_t)sizeof(VFile);
+
+    VGA::println("vfs");
+    VGA::print("  used    ");
+    VGA::itoa(used, buf, 10);
+    VGA::print(buf); VGA::print(" / ");
+    VGA::itoa(cap, buf, 10);
+    VGA::print(buf); VGA::println(" b");
+    VGA::print("  files   ");
+    uint32_t n = 0;
+    VFile* files = VFS::get_all_files();
+    for (int i = 0; i < MAX_FILES; i++) if (files[i].exists) n++;
+    VGA::itoa(n, buf, 10);
+    VGA::print(buf); VGA::print(" / ");
+    VGA::itoa(MAX_FILES, buf, 10);
+    VGA::print(buf); VGA::println("");
 }
 
 // ---- Network Commands ----
@@ -545,30 +521,29 @@ static void parse_config_line(const char* line, const char* key, uint8_t* ip_out
 
 void Commands::cmd_net(const char* args) {
     if (!args[0]) {
-        VGA::println("Usage: net status");
-        VGA::println("       net apply");
+        VGA::println("usage: net status|apply");
         return;
     }
 
     if (strcmp(args, "status")) {
         VFile* f = VFS::get_file("network/config.txt");
         if (f) {
-            VGA::println("--- Content of /network/config.txt ---");
+            VGA::println("/network/config.txt:");
             VGA::println(f->content);
         } else {
-            VGA::println("Error: /network/config.txt not found.");
+            VGA::println("no config.txt");
         }
-        VGA::println("--- Current Effective State ---");
+        VGA::println("current:");
         cmd_ifconfig();
     } else if (strcmp(args, "apply")) {
         VFile* f = VFS::get_file("network/config.txt");
         if (!f) {
-            VGA::println("Fail: /network/config.txt does not exist!");
+            VGA::println("net: no config.txt");
             return;
         }
 
         if (!RTL8139::is_available()) {
-            VGA::println("Fail: No Network Interface found.");
+            VGA::println("net: no interface");
             return;
         }
         
@@ -601,37 +576,37 @@ void Commands::cmd_net(const char* args) {
         }
         
         if (is_dhcp) {
-            VGA::println("Executing DHCP Discovery...");
+            VGA::println("dhcp:");
             if (DHCP::discover()) {
-                VGA::println("DHCP Apply Successful.");
+                VGA::println("dhcp: ok");
             } else {
-                VGA::println("DHCP Apply Failed.");
+                VGA::println("dhcp: fail");
             }
         } else {
             // static config: a DNS server is only useful if we actually have one
             if (net_config.dns[0] == 0 && net_config.dns[1] == 0 &&
                 net_config.dns[2] == 0 && net_config.dns[3] == 0) {
-                VGA::println("Static IP configuration applied (no dns= entry, DNS disabled).");
+                VGA::println("static ip set (no dns)");
             } else {
-                VGA::println("Static IP configuration applied.");
+                VGA::println("static ip set");
             }
             net_config.configured = true;
         }
     } else {
-        VGA::println("Unknown subcommand.");
+        VGA::println("net: ?");
     }
 }
 
 void Commands::cmd_ifconfig() {
     if (!RTL8139::is_available()) {
-        VGA::println("No network interface available.");
+        VGA::println("no interface");
         return;
     }
 
     VGA::println("eth0 (RTL8139):");
     
     // mac display
-    VGA::print("  MAC Address : ");
+    VGA::print("  mac      : ");
     uint8_t mac[6];
     RTL8139::get_mac(mac);
     char hex[] = "0123456789ABCDEF";
@@ -643,32 +618,32 @@ void Commands::cmd_ifconfig() {
     VGA::println("");
 
     if (!net_config.configured) {
-        VGA::println("  Status      : DHCP not configured");
+        VGA::println("  status   : unconfigured");
         return;
     }
 
     char ip_str[16];
     ip_to_str(net_config.ip, ip_str);
-    VGA::print("  IP Address  : "); VGA::println(ip_str);
+    VGA::print("  ip       : "); VGA::println(ip_str);
     ip_to_str(net_config.subnet, ip_str);
-    VGA::print("  Subnet Mask : "); VGA::println(ip_str);
+    VGA::print("  netmask  : "); VGA::println(ip_str);
     ip_to_str(net_config.gateway, ip_str);
-    VGA::print("  Gateway     : "); VGA::println(ip_str);
+    VGA::print("  gateway  : "); VGA::println(ip_str);
     ip_to_str(net_config.dns, ip_str);
-    VGA::print("  DNS Server  : "); VGA::println(ip_str);
+    VGA::print("  dns      : "); VGA::println(ip_str);
 }
 
 void Commands::cmd_ping(const char* args) {
-    if (!args[0]) { VGA::println("Usage: ping <ip_address>"); return; }
-    if (!net_config.configured) { VGA::println("Error: Network not configured"); return; }
+    if (!args[0]) { VGA::println("usage: ping <ip>"); return; }
+    if (!net_config.configured) { VGA::println("no network"); return; }
 
     uint8_t target_ip[4];
     if (!ip_parse(args, target_ip)) {
-        VGA::println("Error: Invalid IP address");
+        VGA::println("bad ip");
         return;
     }
 
-    VGA::print("PING "); VGA::print(args); VGA::println(" ...");
+    VGA::print("ping "); VGA::println(args);
 
     for (int i = 0; i < 4; i++) {
         // build icmp echo request fr
@@ -700,30 +675,30 @@ void Commands::cmd_ping(const char* args) {
             }
         }
 
-        VGA::print("64 bytes from "); VGA::print(args);
-        VGA::println(got_reply ? ": icmp_seq OK" : ": timeout");
+        VGA::print("from "); VGA::print(args);
+        VGA::println(got_reply ? " ok" : " timeout");
     }
 }
 
 void Commands::cmd_dns(const char* args) {
-    if (!args[0]) { VGA::println("Usage: dns <hostname>"); return; }
-    if (!net_config.configured) { VGA::println("Error: Network not configured"); return; }
+    if (!args[0]) { VGA::println("usage: dns <host>"); return; }
+    if (!net_config.configured) { VGA::println("no network"); return; }
 
     uint8_t ip[4];
-    VGA::print("Resolving "); VGA::print(args); VGA::println("...");
+    VGA::print("dns "); VGA::println(args);
 
     if (DNS::resolve(args, ip)) {
         char ip_str[16];
         ip_to_str(ip, ip_str);
         VGA::print(args); VGA::print(" -> "); VGA::println(ip_str);
     } else {
-        VGA::println("Error: DNS resolution failed");
+        VGA::println("dns: fail");
     }
 }
 
 void Commands::cmd_wget(const char* args) {
-    if (!args[0]) { VGA::println("Usage: wget <url> <filename>"); return; }
-    if (!net_config.configured) { VGA::println("Error: Network not configured"); return; }
+    if (!args[0]) { VGA::println("usage: wget <url> <file>"); return; }
+    if (!net_config.configured) { VGA::println("no network"); return; }
 
     // parse "url filename" from args idk why ts is so crude
     char url[256] = {0};
@@ -750,12 +725,12 @@ void Commands::cmd_wget(const char* args) {
     }
 
     if (args[i]) {
-        VGA::println("Error: filename too long (max 31 chars)");
+        VGA::println("wget: name too long");
         return;
     }
 
     if (!url[0] || !filename[0]) {
-        VGA::println("Usage: wget <url> <filename>");
+        VGA::println("usage: wget <url> <file>");
         return;
     }
 
@@ -763,16 +738,16 @@ void Commands::cmd_wget(const char* args) {
 }
 
 void Commands::cmd_reboot() {
-    VGA::println("Saving VFS to disk...");
+    VGA::println("save");
     VFS::save_to_disk();
-    VGA::println("Rebooting system...");
+    VGA::println("reboot");
     outb(0x64, 0xFE); // keyboard controller reset hack fr
 }
 
 void Commands::cmd_shutdown() {
-    VGA::println("Saving VFS to disk...");
+    VGA::println("save");
     VFS::save_to_disk();
-    VGA::println("Attempting shutdown...");
+    VGA::println("shutdown");
     outw(0x604, 0x2000); // qemu shutdown port idc if it doesn't work on real hw
 }
 
@@ -953,38 +928,28 @@ void Commands::cmd_kill(const char* args) {
     }
 
     if (pid == 1) {
-        VGA::println("Error: Cannot kill init process");
+        VGA::println("kill: idle is protected");
         return;
     }
 
     if (kill_task(pid)) {
-        VGA::print("Process ");
-        VGA::print(pid_str);
-        VGA::println(" killed");
+        VGA::print("killed ");
+        VGA::println(pid_str);
     } else {
-        VGA::print("Error: Process ");
+        VGA::print("kill: ");
         VGA::print(pid_str);
         VGA::println(" not found");
     }
 }
 
 void Commands::cmd_sysinfo() {
-    VGA::println("=== System Information ===");
-    VGA::println("");
-    
-    VGA::println("ZilOS Kernel Information:");
-    VGA::print("  Version    : "); VGA::println(ZILOS_VERSION_FULL);
-    VGA::print("  Build Date : "); VGA::println(__DATE__);
-    VGA::print("  Architecture: "); VGA::println("i386 (32-bit)");
-    VGA::print("  Compiler   : "); VGA::println("GCC");
-    VGA::print("  Memory     : "); 
     char buf[16];
-    itoa(system_ram_mb, buf, 10);
-    VGA::print(buf); VGA::println(" MB");
-    
-    VGA::println("");
-    VGA::println("Hardware:");
-    
+
+    VGA::print("zilOS ");
+    VGA::println(ZILOS_VERSION_FULL);
+    VGA::print("build     ");
+    VGA::println(__DATE__);
+
     uint32_t eax, ebx, ecx, edx;
     __asm__ volatile("cpuid" : "=a"(eax), "=b"(ebx), "=c"(ecx), "=d"(edx) : "a"(0));
     char vendor[13];
@@ -992,55 +957,29 @@ void Commands::cmd_sysinfo() {
     vendor[4] = edx & 0xFF; vendor[5] = (edx >> 8) & 0xFF; vendor[6] = (edx >> 16) & 0xFF; vendor[7] = (edx >> 24) & 0xFF;
     vendor[8] = ecx & 0xFF; vendor[9] = (ecx >> 8) & 0xFF; vendor[10] = (ecx >> 16) & 0xFF; vendor[11] = (ecx >> 24) & 0xFF;
     vendor[12] = '\0';
-    VGA::print("  CPU        : "); VGA::println(vendor);
-    
-    VGA::print("  ATA Drive  : ");
-    VGA::println(ATA::is_present() ? "Present" : "Not detected");
-    
-    VGA::print("  NIC (8139) : ");
-    VGA::println(RTL8139::is_available() ? "Present" : "Not detected");
-    
-    VGA::print("  Timer      : ");
-    VGA::println("PIT (Programmable Interval Timer)");
 
-    VGA::print("  Serial     : ");
-    if (Serial::is_ready()) {
-        VGA::print("COM1 @ 115200 8N1, loopback ");
-        VGA::println(Serial::loopback_ok() ? "OK" : "unsupported");
-    } else {
-        VGA::println("not initialized");
-    }
-
-    VGA::print("  RTC        : ");
-    DateTime dt;
-    VGA::println(RTC::read(&dt) ? "CMOS clock readable" : "not readable");
-
-    VGA::print("  Rust core  : ");
-    VGA::println(zilos_rust_available() ? zilos_rust_version() : "not linked (C++ stub)");
-
-    VGA::println("");
-    VGA::println("Kernel Statistics:");
-    VGA::print("  PMM Frames : ");
-    itoa(Memory::PMM::get_total_frames(), buf, 10);
-    VGA::print(buf); VGA::print(" total, ");
-    itoa(Memory::PMM::get_free_frames(), buf, 10);
-    VGA::print(buf); VGA::print(" free, ");
-    itoa(Memory::PMM::get_used_frames(), buf, 10);
-    VGA::print(buf); VGA::println(" used");
-    
-    VGA::print("  Heap       : ");
-    itoa(Memory::Heap::get_used(), buf, 10);
-    VGA::print(buf); VGA::print(" bytes used, ");
-    itoa(Memory::Heap::get_free(), buf, 10);
-    VGA::print(buf); VGA::println(" bytes free");
-    
-    VGA::print("  Tasks      : ");
-    itoa(get_task_count(), buf, 10);
+    VGA::print("cpu       ");
+    VGA::println(vendor);
+    VGA::print("ram       ");
+    VGA::itoa(system_ram_mb, buf, 10);
+    VGA::print(buf); VGA::println(" mb");
+    VGA::print("disk      ");
+    VGA::println(ATA::is_present() ? "ata pio" : "none");
+    VGA::print("nic       ");
+    VGA::println(RTL8139::is_available() ? "rtl8139" : "none");
+    VGA::print("video     ");
+    VGA::println(VGA::video_kind());
+    VGA::print("heap      ");
+    VGA::itoa(Memory::Heap::get_used(), buf, 10);
+    VGA::print(buf); VGA::println(" b");
+    VGA::print("tasks     ");
+    VGA::itoa(get_task_count(), buf, 10);
     VGA::println(buf);
-    
-    VGA::print("  Timer Ticks: ");
-    itoa(Timer::get_ticks(), buf, 10);
+    VGA::print("ticks     ");
+    VGA::itoa(Timer::get_ticks(), buf, 10);
     VGA::println(buf);
+    VGA::print("rust      ");
+    VGA::println(zilos_rust_available() ? zilos_rust_version() : "not linked");
 }
 
 void Commands::cmd_vmstat() {
@@ -1105,8 +1044,8 @@ void Commands::cmd_debug(const char* args) {
     char buf[16];
     
     if (!args[0] || strcmp(args, "status")) {
-        VGA::println("=== Debug Status ===");
-        VGA::print("Scheduler initialized: ");
+        VGA::println("debug");
+        VGA::print("sched: ");
         VGA::println(initialized ? "Yes" : "No");
         VGA::print("Current PID: ");
         if (current) {
@@ -1134,7 +1073,7 @@ void Commands::cmd_debug(const char* args) {
     }
     
     if (strcmp(args, "tasks")) {
-        VGA::println("=== Task List ===");
+        VGA::println("tasks:");
         PCB* tasks = get_all_tasks();
         uint32_t count = get_task_count();
         for (uint32_t i = 0; i < count; i++) {
@@ -1160,7 +1099,7 @@ void Commands::cmd_debug(const char* args) {
     }
     
     if (strcmp(args, "test")) {
-        VGA::println("Creating test tasks...");
+        VGA::println("spawn 3 test tasks");
         
         uint32_t pid1 = create_task(test_task_1, "test1", 4096);
         uint32_t pid2 = create_task(test_task_2, "test2", 4096);
@@ -1177,7 +1116,7 @@ void Commands::cmd_debug(const char* args) {
         return;
     }
     
-    VGA::println("Usage: debug [status|tasks|test]");
+    VGA::println("usage: debug [status|tasks|test]");
 }
 
 // --- tab completion --------------------------------------------------------

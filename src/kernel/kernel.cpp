@@ -80,25 +80,25 @@ extern "C" void kernel_main(uint32_t magic, multiboot_info* mbd) {
     Boot::initialize();
 
     char banner[80];
-    int p = append_str(banner, 0, "ZilOS ");
-    p = append_str(banner, p, ZILOS_VERSION_FULL);
-    p = append_str(banner, p, " booting (i386, ");
+    int p = append_str(banner, 0, "zilOS ");
+    p = append_str(banner, p, ZILOS_VERSION);
+    p = append_str(banner, p, " i386 ");
     char ram_buf[16];
     VGA::itoa(system_ram_mb, ram_buf, 10);
     p = append_str(banner, p, ram_buf);
-    append_str(banner, p, " MB)");
+    append_str(banner, p, "mb");
 
     VGA::println(banner);
     Log::add(banner);
 
     if (Boot::safe_mode()) {
-        VGA::println("safe mode: last boot did not reach the shell");
+        VGA::println("safe mode: last boot failed");
         if (Boot::crashed_last_boot() && !Boot::safe_mode()) {
-            VGA::print("  last panic: ");
+            VGA::print("  panic: ");
             VGA::println(Boot::last_panic_reason());
         }
-        VGA::println("  skipping installer, nic and mouse");
-        Log::add("safe mode: minimal init");
+        VGA::println("  installer/nic/mouse off");
+        Log::add("safe mode");
     }
 
     Keyboard::initialize();
@@ -106,53 +106,76 @@ extern "C" void kernel_main(uint32_t magic, multiboot_info* mbd) {
     RTC::initialize();
 
     if (!Boot::safe_mode() && Mouse::initialize()) {
-        Log::add("ps/2 mouse present");
+        Log::add("mouse");
     }
 
-    Log::add("GDT+IDT loaded, keyboard ready, PIT at 100 Hz");
+    Log::add("cpu tables ok, kbd, pit 100hz");
 
     static ATA ata_driver;
     bool have_disk = false;
     if (ATA::init()) {
         HAL::set_block_device(&ata_driver);
         have_disk = true;
-        VGA::println("ATA: Drive detected and registered to HAL.");
-        Log::add("ATA drive detected, registered to HAL");
+        VGA::println("ata: ok");
+        Log::add("ata ok");
     } else {
-        VGA::println("ATA: No drive detected (CD-ROM / live boot).");
-        Log::add("no ATA drive found");
+        VGA::println("ata: none");
+        Log::add("no ata");
     }
 
     VFS::init();
     Config::init();
     ARP::init();
     TCP::init();
-    Log::add("VFS + config loaded");
+    Log::add("vfs+config");
 
     DateTime now;
     if (RTC::read(&now)) {
         char stamp[32];
         RTC::format(now, stamp);
-        VGA::print("RTC: ");
-        VGA::println(stamp);
-        Log::add("RTC clock read OK");
+        // short stamp for the boot log: 2026-12-07 23:59
+        char short_stamp[24];
+        VGA::itoa(now.year, short_stamp, 10);
+        int sp = 4;
+        short_stamp[sp++] = '-';
+        if (now.month < 10) short_stamp[sp++] = '0';
+        VGA::itoa(now.month, short_stamp + sp, 10);
+        while (short_stamp[sp]) sp++;
+        short_stamp[sp++] = '-';
+        if (now.day < 10) short_stamp[sp++] = '0';
+        VGA::itoa(now.day, short_stamp + sp, 10);
+        while (short_stamp[sp]) sp++;
+        short_stamp[sp++] = ' ';
+        if (now.hour < 10) short_stamp[sp++] = '0';
+        VGA::itoa(now.hour, short_stamp + sp, 10);
+        while (short_stamp[sp]) sp++;
+        short_stamp[sp++] = ':';
+        if (now.minute < 10) short_stamp[sp++] = '0';
+        VGA::itoa(now.minute, short_stamp + sp, 10);
+        while (short_stamp[sp]) sp++;
+        short_stamp[sp] = '\0';
+
+        VGA::print("rtc: ");
+        VGA::println(short_stamp);
+        (void)stamp;
+        Log::add("rtc ok");
     } else {
-        VGA::println("RTC: clock read failed, timestamps limited to uptime.");
-        Log::add("RTC clock read FAILED");
+        VGA::println("rtc: n/a");
+        Log::add("rtc fail");
     }
 
-    VGA::println("Initializing networking hardware...");
+    VGA::println("net:");
     if (Boot::safe_mode()) {
-        VGA::println("NIC: skipped in safe mode.");
+        VGA::println("nic: off (safe mode)");
     } else if (RTL8139::init()) {
         uint8_t mac[6];
         RTL8139::get_mac(mac);
         net_memcpy(net_config.mac, mac, 6);
-        VGA::println("NIC: RTL8139 ready.");
-        Log::add("RTL8139 NIC ready");
+        VGA::println("nic: rtl8139");
+        Log::add("nic rtl8139");
     } else {
-        VGA::println("NIC: no RTL8139 found.");
-        Log::add("no RTL8139 NIC found");
+        VGA::println("nic: none");
+        Log::add("no nic");
     }
 
     asm volatile("sti");
@@ -167,7 +190,7 @@ extern "C" void kernel_main(uint32_t magic, multiboot_info* mbd) {
             bool installed = false;
 
             if (autoinstall) {
-                Log::add("running unattended installer (autoinstall=1)");
+                Log::add("autoinstall");
                 Installer::run_unattended();
                 installed = true;
             } else {
@@ -177,24 +200,23 @@ extern "C" void kernel_main(uint32_t magic, multiboot_info* mbd) {
             Config::init();
 
             if (installed) {
-                Log::add("installation finished");
+                Log::add("installed");
             } else {
-                Log::add("installer skipped: live session (nothing persists)");
-                VGA::println("Booting without installing - live session, nothing is saved.");
+                Log::add("installer skipped");
+                VGA::println("live: nothing saved");
                 Timer::sleep_ms(700);
             }
         } else {
             VGA::clear();
-            VGA::println("No ATA disk attached - starting a LIVE session.");
-            VGA::println("Files live in RAM only and are lost on reboot.");
-            VGA::println("Attach an IDE disk and reboot to install ZilOS.");
+            VGA::println("no disk: live session, ram only");
+            VGA::println("attach an ide disk to install");
             VGA::println("");
-            Log::add("LIVE session (no disk, nothing persists)");
+            Log::add("live, no disk");
             Timer::sleep_ms(1500);
         }
     }
 
-    VGA::println("Loading network configuration...");
+    VGA::println("net: apply");
     Commands::cmd_net("apply");
 
     Memory::PMM::initialize(system_ram_mb * 1024, (uint32_t)&kernel_end + 0x1000);
@@ -202,7 +224,7 @@ extern "C" void kernel_main(uint32_t magic, multiboot_info* mbd) {
     // the heap arena is a fixed physical window, make sure the kernel image
     // does not grow into it
     if ((uint32_t)&kernel_end >= Memory::Heap::HEAP_START) {
-        VGA::println("WARNING: kernel image reached the heap arena at 4 MB!");
+        VGA::println("warn: kernel reaches heap arena");
         Log::add("WARNING: kernel_end >= Heap::HEAP_START");
     }
 
@@ -219,7 +241,7 @@ extern "C" void kernel_main(uint32_t magic, multiboot_info* mbd) {
         if (rust_mask & (1u << i)) rust_passed++;
     }
 
-    VGA::print("Rust core: ");
+    VGA::print("rust: ");
     if (zilos_rust_available()) {
         char cnt[8];
         VGA::itoa(rust_passed, cnt, 10);
@@ -227,18 +249,16 @@ extern "C" void kernel_main(uint32_t magic, multiboot_info* mbd) {
         VGA::print("/");
         VGA::itoa(rust_total, cnt, 10);
         VGA::print(cnt);
-        VGA::print(" checks passed (");
-        VGA::print(zilos_rust_version());
-        VGA::println(")");
+        VGA::println(" ok");
     } else {
-        VGA::println("not linked (C++ stub, build with RUST=1)");
+        VGA::println("not linked");
     }
 
-    Log::add("PMM + heap + scheduler initialized");
+    Log::add("pmm+heap+sched");
 
     VGA::clear();
-    VGA::println("ZilOS successfully booted.");
-    Log::add("ZilOS successfully booted.");
+    VGA::println("booted.");
+    Log::add("booted");
 
     // the shell clears the failed-boot counter itself after 15 s of uptime
 

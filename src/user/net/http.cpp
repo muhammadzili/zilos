@@ -70,32 +70,32 @@ bool HTTP::get(const char* url, const char* save_filename) {
     bool is_https = false;
 
     if (!parse_url(url, host, path, &port, &is_https)) {
-        VGA::println("Error: Invalid URL");
+        VGA::println("http: bad url");
         return false;
     }
 
     if (is_https) {
-        VGA::println("Error: HTTPS is not supported. Please use HTTP.");
+        VGA::println("http: no tls, use http://");
         return false;
     }
 
     uint8_t server_ip[4];
     if (!resolve_host(host, server_ip)) {
-        VGA::println("Error: DNS resolution failed");
+        VGA::println("http: dns fail");
         return false;
     }
 
     char ip_str[16];
     ip_to_str(server_ip, ip_str);
-    VGA::print("Connecting to "); VGA::print(ip_str); VGA::println("...");
+    VGA::print("http: "); VGA::print(ip_str); VGA::println("");
 
     int conn = TCP::connect(server_ip, port);
     if (conn < 0) {
-        VGA::println("Error: TCP connection failed");
+        VGA::println("http: connect fail");
         return false;
     }
 
-    VGA::println("Connected. Sending HTTP GET...");
+    
 
     char request[512];
     int pos = 0;
@@ -127,7 +127,7 @@ bool HTTP::get(const char* url, const char* save_filename) {
     TCP::close(conn);
 
     if (total == 0) {
-        VGA::println("Error: No data received");
+        VGA::println("http: no data");
         return false;
     }
 
@@ -158,7 +158,7 @@ bool HTTP::get(const char* url, const char* save_filename) {
     }
     buf[bi] = '\0';
 
-    VGA::print("Downloaded "); VGA::print(buf); VGA::print(" bytes -> ");
+    VGA::print("http: "); VGA::print(buf); VGA::print(" b -> ");
     VGA::println(save_filename);
 
     return true;

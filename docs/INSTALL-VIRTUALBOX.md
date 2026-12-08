@@ -51,9 +51,9 @@ Two paths, pick one:
 4. Press `ENTER` to boot into the shell. You should see:
 
    ```
-   ZilOS successfully booted.
-   Rust core: 4/4 checks passed (zilos_rust 0.1.0 / rustc ...)
-   === ZilOS v1.2.1 (Nova) ===
+   booted.
+   rust: 4/4 ok
+   zilOS v1.2.1
    Type 'help' for commands.
    zilos>
    ```
@@ -124,9 +124,9 @@ quick way to check something before blaming the hypervisor.
 | Symptom | Cause / fix |
 | --- | --- |
 | GRUB menu, then nothing | ISO truncated — re-download and check the SHA256 in the release notes. |
-| `ATA: No drive detected` | Controller is not IDE, or no hard disk attached. |
-| `No ATA disk attached - starting a LIVE session` | Same as above: ZilOS keeps running from RAM but nothing is saved. |
-| `NIC: no RTL8139 found` | Expected on VirtualBox. Use QEMU with `-device rtl8139`. |
+| `ata: none` | Controller is not IDE, or no hard disk attached. |
+| `no disk: live session, ram only` | Same as above: ZilOS keeps running from RAM but nothing is saved. |
+| `nic: none` | Expected on VirtualBox. Use QEMU with `-device rtl8139`. |
 | `no such device: /boot/zilos.bin` in GRUB | The ISO was modified or the download is corrupt. |
 | VM won't start: hardware virtualisation disabled | Enable VT-x/AMD-V in the BIOS/UEFI. |
 | Screen is blank but the VM is running | VirtualBox may hand over a graphics mode ZilOS does not set up; make sure the machine type is `Other/Unknown (32-bit)` and the RAM is at least 32 MB. |

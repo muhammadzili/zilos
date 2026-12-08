@@ -38,7 +38,7 @@ void Shell::init() {
 
     VGA::set_color(VGA::entry_color(11, 0));
     VGA::print("zilOS ");
-    VGA::print(ZILOS_VERSION_FULL);
+    VGA::print(ZILOS_VERSION);
     VGA::println("");
     VGA::set_color(VGA::entry_color(7, 0));
 
@@ -47,7 +47,7 @@ void Shell::init() {
     if (motd && !motd->is_dir && motd->size > 0) {
         VGA::println(motd->content);
     } else {
-        VGA::println("help for commands, pkg update for packages");
+        VGA::println("help | pkg update");
     }
     VGA::println("");
     print_prompt();

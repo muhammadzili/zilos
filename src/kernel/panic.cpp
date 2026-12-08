@@ -149,7 +149,7 @@ static void screen(const char* msg, registers* r) {
     VGA::set_color(VGA::entry_color(15, 4));
     for (int i = 0; i < 80; i++) VGA::putchar(' ');
     VGA::set_cursor(0, 0);
-    VGA::print(" zilOS " ZILOS_VERSION " - kernel stopped");
+    VGA::print(" panic - zilOS " ZILOS_VERSION);
 
     VGA::set_color(VGA::entry_color(7, 0));
     VGA::println("");
@@ -161,23 +161,23 @@ static void screen(const char* msg, registers* r) {
     VGA::println("");
 
     if (!r) {
-        VGA::print("  raised at: 0x");
+        VGA::print("  at      0x");
         VGA::print_hex((uint32_t)__builtin_return_address(0));
-        VGA::println(" (caller, no trap frame)");
+        VGA::println(" (caller)");
         VGA::println("");
     }
 
     if (r) {
-        VGA::print("  reason   : ");
+        VGA::print("  cause   ");
         VGA::print(exception_name(r->int_no));
-        VGA::print("  (vector ");
+        VGA::print(" #");
         char n[8];
         VGA::itoa(r->int_no, n, 10);
         VGA::print(n);
         VGA::println(")");
-        VGA::print("  err      : 0x");
+        VGA::print("  err     0x");
         VGA::print_hex(r->err_code);
-        VGA::print("   eip 0x");
+        VGA::print("  eip 0x");
         VGA::println_hex(r->eip);
         VGA::println("");
 
@@ -194,24 +194,24 @@ static void screen(const char* msg, registers* r) {
     asm volatile("mov %%cr0, %0" : "=r"(cr0));
     asm volatile("mov %%cr2, %0" : "=r"(cr2));
     asm volatile("mov %%cr3, %0" : "=r"(cr3));
-    VGA::print("  cr0      : 0x");
+    VGA::print("  cr0     0x");
     VGA::print_hex(cr0);
-    VGA::print("   cr2 0x");
+    VGA::print("  cr2 0x");
     VGA::print_hex(cr2);
-    VGA::print("   cr3 0x");
+    VGA::print("  cr3 0x");
     VGA::println_hex(cr3);
 
     VGA::println("");
-    VGA::print("  boot     : attempt ");
+    VGA::print("  boot    attempt ");
     char a[8];
     VGA::itoa(Boot::attempts(), a, 10);
     VGA::print(a);
-    VGA::println(" of 3 (next failure boots safe mode)");
+    VGA::println("/3");
 
-    VGA::println("  log      : /var/log/panic.log");
+    VGA::println("  log     /var/log/panic.log");
     VGA::println("");
     VGA::set_color(VGA::entry_color(14, 0));
-    VGA::println("  R reboot    H halt");
+    VGA::println("  r reboot   h halt");
     VGA::set_color(VGA::entry_color(7, 0));
     VGA::sync_cursor();
 }

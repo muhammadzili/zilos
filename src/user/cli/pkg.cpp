@@ -79,7 +79,7 @@ const char* repo_url() {
 bool set_repo(const char* url) {
     if (!url || !url[0]) return false;
     if (!starts_with(url, "http://")) {
-        VGA::println("pkg: repository must be a plain http:// url (no tls in this kernel)");
+        VGA::println("pkg: http:// only (no tls)");
         return false;
     }
 
@@ -90,14 +90,14 @@ bool set_repo(const char* url) {
     buf[n + 1] = '\0';
 
     if (!write_text_file(REPO_CONF, buf)) {
-        VGA::println("pkg: cannot write /etc/pkg/repo.conf");
+        VGA::println("pkg: cannot write repo.conf");
         return false;
     }
     VFS::save_to_disk();
 
-    VGA::print("pkg: repository set to ");
+    VGA::print("pkg: repo ");
     VGA::println(url);
-    VGA::println("pkg: run 'pkg update' to refresh the index");
+    VGA::println("pkg: run pkg update");
     return true;
 }
 
@@ -285,7 +285,7 @@ void update() {
     if (n > 0 && url[n - 1] == '/') url[n - 1] = '\0';
     for (const char* s = "/index.txt"; *s; s++) url[slen(url)] = *s;
 
-    VGA::print("pkg: fetching ");
+    VGA::print("pkg: get ");
     VGA::println(url);
 
     if (!VFS::get_file(INDEX_CACHE)) {
@@ -300,11 +300,11 @@ void update() {
     }
 
     if (!HTTP::get(url, INDEX_CACHE)) {
-        VGA::println("pkg: update failed (network down? wrong repo?)");
+        VGA::println("pkg: update failed");
         char old[4096];
         if (read_text_file("/var/cache/pkg/index.txt.bak", old, sizeof(old)) && old[0]) {
             write_text_file(INDEX_CACHE, old);
-            VGA::println("pkg: kept the previous index");
+            VGA::println("pkg: kept old index");
         }
         return;
     }
@@ -320,23 +320,23 @@ void update() {
     VFS::save_to_disk();
 
     char buf[16];
-    VGA::print("pkg: index ok, ");
+    VGA::print("pkg: ");
     VGA::itoa(count, buf, 10);
     VGA::print(buf);
-    VGA::print(" packages (");
+    VGA::print(" pkgs, ");
     VGA::itoa(installed_count, buf, 10);
     VGA::print(buf);
-    VGA::println(" installed)");
+    VGA::println(" installed");
 }
 
 void list() {
     char db[4096];
     if (!read_text_file(DB_FILE, db, sizeof(db)) || db[0] == '\0') {
-        VGA::println("pkg: nothing installed");
+        VGA::println("pkg: none installed");
         return;
     }
 
-    VGA::println("installed packages:");
+    VGA::println("installed:");
     const char* p = db;
     while (*p) {
         const char* eol = p;
@@ -369,7 +369,7 @@ void available() {
     });
 
     if (shown == 0) {
-        VGA::println("pkg: no index yet, run 'pkg update'");
+        VGA::println("pkg: no index, run pkg update");
     }
 }
 
@@ -424,12 +424,12 @@ void info(const char* name) {
         return;
     }
 
-    VGA::print("name    : "); VGA::println(e.name);
-    VGA::print("version : "); VGA::println(e.version);
-    VGA::print("size    : "); VGA::print(e.size); VGA::println(" bytes");
-    VGA::print("type    : "); VGA::println(e.type);
-    VGA::print("summary : "); VGA::println(e.summary);
-    VGA::print("installed: ");
+    VGA::print("name    "); VGA::println(e.name);
+    VGA::print("version "); VGA::println(e.version);
+    VGA::print("size    "); VGA::print(e.size); VGA::println(" b");
+    VGA::print("type    "); VGA::println(e.type);
+    VGA::print("what    "); VGA::println(e.summary);
+    VGA::print("installed ");
     VGA::println(installed(e.name) ? "yes" : "no");
 }
 
@@ -487,7 +487,7 @@ static bool install_files(const char* payload, char* files_out, int files_max) {
         p = next;
     }
 
-    if (!any) VGA::println("pkg: package has no files");
+    if (!any) VGA::println("pkg: empty package");
     return any;
 }
 
@@ -508,7 +508,7 @@ bool install(const char* name) {
     if (installed(e.name)) {
         VGA::print("pkg: ");
         VGA::print(e.name);
-        VGA::println(" is already installed (pkg remove first)");
+        VGA::println(" already installed");
         return false;
     }
 
@@ -524,7 +524,7 @@ bool install(const char* name) {
     }
     url[n] = '\0';
 
-    VGA::print("pkg: downloading ");
+    VGA::print("pkg: get ");
     VGA::println(url);
 
     const char* tmp = "/tmp/pkg.download";
@@ -542,7 +542,7 @@ bool install(const char* name) {
     VFS::delete_file(tmp);
 
     if (!starts_with(body, "ZPKG1")) {
-        VGA::println("pkg: not a zpkg file");
+        VGA::println("pkg: not a zpkg");
         return false;
     }
 
@@ -553,7 +553,7 @@ bool install(const char* name) {
         sep++;
     }
     if (!sep[0]) {
-        VGA::println("pkg: corrupt manifest");
+        VGA::println("pkg: bad manifest");
         return false;
     }
     const char* payload = sep + 3;
@@ -593,7 +593,7 @@ bool install(const char* name) {
 
         // scripts get a shebang-free body; the runner skips '#' lines
         if (!write_text_file(path, payload)) {
-            VGA::println("pkg: cannot write the script");
+            VGA::println("pkg: write failed");
             return false;
         }
         scpy(files, path, sizeof(files));
@@ -603,7 +603,7 @@ bool install(const char* name) {
             return false;
         }
     } else {
-        VGA::println("pkg: unknown package type");
+        VGA::println("pkg: unknown type");
         return false;
     }
 
