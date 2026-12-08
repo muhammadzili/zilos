@@ -5,5 +5,6 @@
 /// which the apps (update, files, calc, editor, terminal) are launched.
 class Desktop {
 public:
-    static void run();
+    /// with_updater: start with the zilOS Update window already open
+    static void run(bool with_updater = false);
 };

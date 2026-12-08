@@ -182,7 +182,7 @@ void Commands::execute(const char* cmd, const char* args) {
     } else if (strcmp(cmd, "gui") || strcmp(cmd, "desktop")) {
         Desktop::run();
     } else if (strcmp(cmd, "update") || strcmp(cmd, "updater")) {
-        PkgUI::run();
+        Desktop::run(true);
     } else if (strcmp(cmd, "calc")) {
         Calc::run();
     } else if (strcmp(cmd, "fm") || strcmp(cmd, "files")) {

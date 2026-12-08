@@ -40,6 +40,8 @@ public:
     static const char* video_kind();
     static uint32_t video_base();
     static void disable_cursor();
+    /// the normal text cursor (scanlines 14..15), used when leaving a gui
+    static void show_cursor();
     static void enable_cursor(uint8_t cursor_start, uint8_t cursor_end);
     static void update_cursor(int x, int y);
 

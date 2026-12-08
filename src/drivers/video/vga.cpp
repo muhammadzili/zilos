@@ -364,6 +364,8 @@ void VGA::enable_cursor(uint8_t cursor_start, uint8_t cursor_end) {
     outb(crtc + 1, (inb(crtc + 1) & 0xE0) | cursor_end);
 }
 
+void VGA::show_cursor() { enable_cursor(14, 15); }
+
 void VGA::disable_cursor() {
     outb(crtc, 0x0A);
     outb(crtc + 1, 0x20);

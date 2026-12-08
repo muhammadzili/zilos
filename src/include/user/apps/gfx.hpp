@@ -25,6 +25,17 @@ void clear(uint8_t color);
 void center(int x, int y, int w, const char* s, uint8_t color);
 
 void frame(int x, int y, int w, int h, const char* title, bool active);
+
+/// window chrome: frame + title + a close box in the top right corner.
+/// close_x/close_y receive the cell of that box (for hit testing).
+void window(int x, int y, int w, int h, const char* title, bool active,
+            int* close_x, int* close_y);
+
+/// pulldown list; `sel` is highlighted, returns the height used
+int dropdown(int x, int y, int w, const char** items, int count, int sel);
+
+/// transient message in the bottom right (a notification)
+void toast(const char* text);
 void shadow(int x, int y, int w, int h);
 
 /// [ label ] with a highlight when `active`

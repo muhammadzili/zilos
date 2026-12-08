@@ -42,6 +42,26 @@ serial-console input and a browser build of the OS.
   cycle / Factory reset and quick-command buttons.
 
 
+### v1.2.1 test build 7 (unreleased)
+
+- **The blinking text cursor is off in the gui** (`VGA::disable_cursor`), restored
+  when a full screen app runs. Two cursors on screen was half the "cursor is
+  wrong" problem: the blinking block was not the mouse.
+- **Desktop environment.** Panel with a `menu` button, one button per open
+  window and a live clock; a start menu (Update, Files, Calc, Editor, Terminal,
+  About, Restart); windows with title bars, close boxes `[x]`, drop shadows,
+  focus (focused window painted last), **drag by the title bar**, tab/focus
+  switching, a right click desktop menu (new note, terminal, close windows,
+  about), hover highlighted icons and notifications.
+- **The updater is a window now**, not a full screen app: the desktop owns the
+  event loop and calls draw/click/key, so it can be dragged, closed and focused
+  while the progress bar keeps moving. `update` opens the desktop with the
+  updater already checking; `gui` opens the empty desktop.
+- Fixed two real desktop bugs found while testing: `W_WINDOWS_COUNT` auto
+  incremented past the size of `wins[]` (out of bounds writes, caught by gcc),
+  and `gfx::toast` shadowed the `text()` helper.
+- Packages: `gui` opens the desktop, `updater` opens zilOS Update.
+
 ### v1.2.1 test build 6 (unreleased)
 
 - **A real gui.** Text mode toolkit (`src/user/apps/gfx.cpp`): windows with
