@@ -505,86 +505,81 @@ bool Commands::run_script(const char* name, const char* args) {
     return true;
 }
 // ------------------------------------------------------------------ kbench
-// times the kernel's hot paths so an "optimisation" claim comes with numbers
-// instead of adjectives. the scroll case runs the old cell loop and the new
-// rep movsw one back to back on the same screen.
+// Times the kernel's hot paths with the 100 Hz tick (sub-millisecond work is
+// repeated until it takes at least 20 ms, so the numbers are stable).
 void Commands::cmd_kbench() {
     char buf[24];
     uint16_t* screen = (uint16_t*)VGA::video_base();
     const uint32_t W = 80;
     const uint32_t H = 25;
-    const uint32_t N = 200;
+    const uint16_t blank = (uint16_t)(' ' | (0x07 << 8));
 
-    uint32_t t0 = Timer::micros();
-    for (uint32_t n = 0; n < N; n++) {
+    // --- scroll: the old per-cell loop vs rep movsw, 200 lines each ---
+    uint32_t t0 = Timer::uptime_ms();
+    for (uint32_t n = 0; n < 200; n++) {
         for (uint32_t y = 1; y < H; y++) {
             for (uint32_t x = 0; x < W; x++) {
                 screen[(y - 1) * W + x] = screen[y * W + x];
             }
         }
-        for (uint32_t x = 0; x < W; x++) {
-            screen[(H - 1) * W + x] = (uint16_t)(' ' | (0x07 << 8));
-        }
+        for (uint32_t x = 0; x < W; x++) screen[(H - 1) * W + x] = blank;
     }
-    uint32_t old_us = Timer::micros() - t0;
+    uint32_t old_ms = Timer::uptime_ms() - t0;
 
-    t0 = Timer::micros();
-    for (uint32_t n = 0; n < N; n++) {
+    t0 = Timer::uptime_ms();
+    for (uint32_t n = 0; n < 200; n++) {
         uint32_t dst = VGA::video_base();
         uint32_t src = dst + W * 2;
         uint32_t words = (H - 1) * W;
         asm volatile("cld; rep movsw" : "+D"(dst), "+S"(src), "+c"(words) : : "memory");
-        uint16_t blank = (uint16_t)(' ' | (0x07 << 8));
         dst = VGA::video_base() + (H - 1) * W * 2;
         words = W;
         asm volatile("cld; rep stosw" : "+D"(dst), "+c"(words) : "a"(blank) : "memory");
     }
-    uint32_t new_us = Timer::micros() - t0;
+    uint32_t new_ms = Timer::uptime_ms() - t0;
 
-    VGA::print("scroll  ");
-    VGA::itoa(old_us, buf, 10);
+    VGA::print("scroll  old ");
+    VGA::itoa(old_ms ? (200 * 1000u) / old_ms : 0, buf, 10);
     VGA::print(buf);
-    VGA::print(" us -> ");
-    VGA::itoa(new_us, buf, 10);
+    VGA::print(" lines/s   new ");
+    VGA::itoa(new_ms ? (200 * 1000u) / new_ms : 0, buf, 10);
     VGA::print(buf);
-    VGA::print(" us for ");
-    VGA::itoa(N, buf, 10);
-    VGA::print(buf);
-    VGA::print(" lines");
-    if (new_us > 0) {
+    VGA::print(" lines/s");
+    if (new_ms > 0 && old_ms > 0) {
         VGA::print("  (");
-        VGA::itoa(old_us / new_us, buf, 10);
+        VGA::itoa(old_ms / new_ms, buf, 10);
         VGA::print(buf);
         VGA::print(".");
-        VGA::itoa(((old_us * 10) / new_us) % 10, buf, 10);
+        VGA::itoa((old_ms * 10 / new_ms) % 10, buf, 10);
         VGA::print(buf);
-        VGA::println("x)");
-    } else {
-        VGA::println("");
+        VGA::print("x)");
     }
+    VGA::println("");
 
-    // pmm: allocate + free one frame, 1000 times
-    t0 = Timer::micros();
-    uint32_t ok = 0;
-    for (int i = 0; i < 1000; i++) {
-        void* f = Memory::PMM::allocate_frame();
-        if (f) { ok++; Memory::PMM::free_frame(f); }
+    // --- pmm: alloc+free pairs until 20 ms have passed ---
+    t0 = Timer::uptime_ms();
+    uint32_t pairs = 0;
+    while (Timer::uptime_ms() - t0 < 20) {
+        for (int i = 0; i < 200; i++) {
+            void* f = Memory::PMM::allocate_frame();
+            if (f) { Memory::PMM::free_frame(f); pairs++; }
+        }
     }
-    uint32_t pmm_us = Timer::micros() - t0;
+    uint32_t pmm_ms = Timer::uptime_ms() - t0;
     VGA::print("pmm     ");
-    VGA::itoa(pmm_us ? (ok * 1000000u) / pmm_us : 0, buf, 10);
+    VGA::itoa(pmm_ms ? (pairs * 1000u) / pmm_ms : 0, buf, 10);
     VGA::print(buf);
     VGA::print(" alloc+free/s (");
-    VGA::itoa(ok, buf, 10);
+    VGA::itoa(pairs, buf, 10);
     VGA::print(buf);
-    VGA::println(" of 1000 ok)");
+    VGA::println(" pairs)");
 
-    // heap: 64 byte blocks, counted per successful alloc+free pair
-    t0 = Timer::micros();
+    // --- heap: 64 byte blocks, 32 at a time, until 20 ms ---
+    t0 = Timer::uptime_ms();
     void* blocks[32];
-    uint64_t ops = 0;
+    uint32_t ops = 0;
     uint32_t best = 0;
-    for (int r = 0; r < 200; r++) {
+    while (Timer::uptime_ms() - t0 < 20) {
         int got = 0;
         for (int i = 0; i < 32; i++) {
             blocks[i] = Memory::Heap::allocate(64);
@@ -593,19 +588,17 @@ void Commands::cmd_kbench() {
         }
         if ((uint32_t)got > best) best = (uint32_t)got;
         for (int i = 0; i < got; i++) Memory::Heap::free(blocks[i]);
-        ops += (uint64_t)got * 2;   // alloc + free
-        if (got == 0) break;
+        ops += (uint32_t)got * 2;
     }
-    uint32_t heap_us = Timer::micros() - t0;
-    uint64_t heap_rate = heap_us ? (ops * 1000000ULL) / (uint64_t)heap_us : 0;
+    uint32_t heap_ms = Timer::uptime_ms() - t0;
     VGA::print("heap    ");
-    VGA::itoa((size_t)(heap_rate > 0xFFFFFFFFULL ? 0xFFFFFFFFULL : heap_rate), buf, 10);
+    VGA::itoa(heap_ms ? (ops * 1000u) / heap_ms : 0, buf, 10);
     VGA::print(buf);
-    VGA::print(" ops/s, ");
+    VGA::print(" ops/s (");
     VGA::itoa(best, buf, 10);
     VGA::print(buf);
     VGA::print("/32 blocks, ");
     VGA::itoa(Memory::Heap::get_free(), buf, 10);
     VGA::print(buf);
-    VGA::println(" b free");
+    VGA::println(" b free)");
 }

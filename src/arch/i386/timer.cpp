@@ -2,7 +2,10 @@
 #include "utils/ports.hpp"
 #include "arch/i386/interrupts.hpp"
 
-static uint32_t timer_ticks = 0;
+// volatile: the tick handler updates it from an irq, and micros() compares
+// two reads to detect a tick happening mid-read. without this the compiler may
+// reuse a stale value and the clock appears to run backwards.
+static volatile uint32_t timer_ticks = 0;
 static uint32_t timer_frequency = 100;
 static void (*user_handler)(void) = 0;
 
@@ -29,7 +32,7 @@ void Timer::initialize(uint32_t frequency) {
 }
 
 uint32_t Timer::get_ticks() {
-    return timer_ticks;
+    return (uint32_t)timer_ticks;
 }
 
 uint32_t Timer::get_frequency() {
@@ -46,25 +49,40 @@ uint32_t Timer::ticks_to_ms(uint32_t ticks) {
 }
 
 uint32_t Timer::uptime_ms() {
-    return ticks_to_ms(timer_ticks);
+    return ticks_to_ms((uint32_t)timer_ticks);
 }
 
 uint32_t Timer::micros() {
-    // latch channel 0 and read the 16-bit counter (counts down at 1.193 MHz)
-    outb(PIT_CMD_PORT, 0x00);
-    uint8_t lo = inb(PIT_CHANNEL_0);
-    uint8_t hi = inb(PIT_CHANNEL_0);
-    uint16_t count = (uint16_t)(lo | (hi << 8));
+    // Read the tick counter and the pit counter as a consistent pair: if a tick
+    // elapsed between the two reads the value would jump backwards by up to
+    // 10 ms, which made timed deltas underflow (a 64-op heap loop reported as
+    // 32 seconds). Retry until both reads see the same tick.
+    uint32_t per_tick = PIT_FREQ / timer_frequency;   // counts per tick
 
-    uint32_t per_tick = PIT_FREQ / timer_frequency;      // counts per tick
-    uint32_t into_tick = per_tick > count ? per_tick - count : 0;
+    for (int attempt = 0; attempt < 4; attempt++) {
+        uint32_t t1 = timer_ticks;
 
-    uint64_t total_ticks_in = (uint64_t)timer_ticks * per_tick + into_tick;
-    return (uint32_t)((total_ticks_in * 1000000ULL) / PIT_FREQ);
+        outb(PIT_CMD_PORT, 0x00);                     // latch channel 0
+        uint8_t lo = inb(PIT_CHANNEL_0);
+        uint8_t hi = inb(PIT_CHANNEL_0);
+        uint16_t count = (uint16_t)(lo | (hi << 8));
+
+        uint32_t t2 = timer_ticks;
+        if (t1 != t2) continue;                        // raced with a tick
+
+        uint32_t into = per_tick > count ? per_tick - count : 0;
+        if (into > per_tick) into = 0;
+
+        uint64_t total = (uint64_t)t1 * per_tick + into;
+        return (uint32_t)((total * 1000000ULL) / PIT_FREQ);
+    }
+
+    // fall back to tick resolution
+    return (uint32_t)(((uint64_t)(uint32_t)timer_ticks * 1000000ULL) / timer_frequency);
 }
 
 uint32_t Timer::uptime_seconds() {
-    return ticks_to_ms(timer_ticks) / 1000;
+    return ticks_to_ms((uint32_t)timer_ticks) / 1000;
 }
 
 void Timer::sleep_ms(uint32_t ms) {
