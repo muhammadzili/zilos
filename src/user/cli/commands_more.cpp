@@ -555,6 +555,9 @@ void Commands::cmd_kbench() {
         VGA::print("  (");
         VGA::itoa(old_us / new_us, buf, 10);
         VGA::print(buf);
+        VGA::print(".");
+        VGA::itoa(((old_us * 10) / new_us) % 10, buf, 10);
+        VGA::print(buf);
         VGA::println("x)");
     } else {
         VGA::println("");
@@ -576,10 +579,11 @@ void Commands::cmd_kbench() {
     VGA::print(buf);
     VGA::println(" of 1000 ok)");
 
-    // heap: 64 byte blocks
+    // heap: 64 byte blocks, counted per successful alloc+free pair
     t0 = Timer::micros();
     void* blocks[32];
-    uint32_t rounds = 0;
+    uint64_t ops = 0;
+    uint32_t best = 0;
     for (int r = 0; r < 200; r++) {
         int got = 0;
         for (int i = 0; i < 32; i++) {
@@ -587,15 +591,21 @@ void Commands::cmd_kbench() {
             if (!blocks[i]) break;
             got++;
         }
+        if ((uint32_t)got > best) best = (uint32_t)got;
         for (int i = 0; i < got; i++) Memory::Heap::free(blocks[i]);
-        if (got == 32) rounds++;
+        ops += (uint64_t)got * 2;   // alloc + free
+        if (got == 0) break;
     }
     uint32_t heap_us = Timer::micros() - t0;
+    uint64_t heap_rate = heap_us ? (ops * 1000000ULL) / (uint64_t)heap_us : 0;
     VGA::print("heap    ");
-    VGA::itoa(heap_us ? (rounds * 64u * 1000000u) / heap_us : 0, buf, 10);
+    VGA::itoa((size_t)(heap_rate > 0xFFFFFFFFULL ? 0xFFFFFFFFULL : heap_rate), buf, 10);
     VGA::print(buf);
-    VGA::print(" ops/s (");
+    VGA::print(" ops/s, ");
+    VGA::itoa(best, buf, 10);
+    VGA::print(buf);
+    VGA::print("/32 blocks, ");
     VGA::itoa(Memory::Heap::get_free(), buf, 10);
     VGA::print(buf);
-    VGA::println(" b free)");
+    VGA::println(" b free");
 }
