@@ -220,6 +220,8 @@ char Keyboard::scancode_to_ascii(uint8_t scancode) {
     if (is_ctrl_pressed) {
         if (scancode == 0x26) return KEY_CODE_CTRL_L;
         if (scancode == 0x2E) return KEY_CODE_CTRL_C;
+        if (scancode == 0x1F) return KEY_CODE_CTRL_S;   // save in the editor
+        if (scancode == 0x10) return KEY_CODE_CTRL_Q;   // quit without saving
     }
 
     if (!extended && scancode < 128) {

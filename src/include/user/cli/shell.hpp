@@ -38,4 +38,6 @@ private:
     static char prompt_buf[64];
     static size_t prompt_len;      // visible length of the prompt
     static size_t rendered_len;    // characters of the buffer currently on screen
+    static size_t prompt_row;      // screen row the input line starts on
+    static void sync_line_cursor();
 };

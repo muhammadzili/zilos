@@ -1,4 +1,6 @@
 #include "user/cli/commands.hpp"
+#include "user/apps/calc.hpp"
+#include "user/apps/fm.hpp"
 #include "user/cli/shell.hpp"
 #include "drivers/video/vga.hpp"
 #include "drivers/storage/ata.hpp"
@@ -175,6 +177,10 @@ void Commands::execute(const char* cmd, const char* args) {
         cmd_tasks();
     } else if (strcmp(cmd, "panic")) {
         cmd_panic(args);
+    } else if (strcmp(cmd, "calc")) {
+        Calc::run();
+    } else if (strcmp(cmd, "fm") || strcmp(cmd, "files")) {
+        FileManager::run();
     } else if (strcmp(cmd, "less") || strcmp(cmd, "more")) {
         cmd_less(args);
     } else if (strcmp(cmd, "kbench")) {
@@ -211,7 +217,7 @@ void Commands::cmd_help() {
     VGA::println("sys     free df hw sysinfo dmesg date uptime hostname cpu kbench");
     VGA::println("net     net ifconfig ping dns wget");
     VGA::println("rust    rust bench crc");
-    VGA::println("misc    mouse [on|off] panic <msg> sleep <ms> reboot shutdown");
+    VGA::println("apps    edit calc fm   mouse panic sleep reboot shutdown");
     VGA::println("");
     VGA::println("tab complete  up/down history  ctrl+l redraw  ctrl+c cancel");
     VGA::println("scripts in /bin run as commands (pkg installs them)");
@@ -1134,6 +1140,7 @@ static const char* const command_names[] = {
     "rust", "bench", "crc",
     "grep", "head", "tail", "wc", "cp", "mv", "history", "man", "which",
     "pkg", "tasks", "panic", "hw", "mouse", "run", "kbench", "less", "more",
+    "calc", "fm", "files",
     0
 };
 

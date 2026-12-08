@@ -38,6 +38,7 @@ help                                             all commands
 pkg update | avail | search | info | install | remove | repo
 tasks                                            arrows, k kill, q quit
 ls cat mkdir touch rm cp mv edit grep head tail wc man which less
+calc fm
 free df hw sysinfo dmesg date uptime hostname rust bench crc
 net ifconfig ping dns wget mouse panic run kbench
 ```

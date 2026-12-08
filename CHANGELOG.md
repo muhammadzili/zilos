@@ -42,6 +42,29 @@ serial-console input and a browser build of the OS.
   cycle / Factory reset and quick-command buttons.
 
 
+### v1.2.1 test build 5 (unreleased)
+
+- **Blinking cursor follows the line.** The line editor assumed the input fits
+  on one screen row: on a longer line (past ~73 characters) the redraw printed
+  the buffer and never repositioned the cursor, so it stayed behind at the old
+  spot and stopped following the arrows. The cursor row/col are computed in
+  screen offsets now (prompt row + offset / 80), the screen scroll under a long
+  line is compensated, and every key syncs the hardware cursor.
+- **New editor.** The old one had a "ZEDIT v1.4 [PRO]" banner; it is gone
+  (there is no version to show in a text editor). The header is the file name,
+  a `*` when modified and `line N cNN`, the footer lists the keys: ctrl+s
+  saves, ctrl+q quits without writing, esc saves and exits, home/end/pgup/pgdn,
+  delete pulls the row left instead of only clearing the cell.
+- **calc**: full screen calculator with a real recursive descent parser —
+  precedence, parentheses, `^`, `%`, unary minus, decimals (fixed point, two
+  places, no fp in the kernel), history of the last six results, `c` clears.
+- **fm**: two pane file manager (`files`/`gui`): the vfs list with sizes on the
+  left, a preview of the highlighted file on the right, enter/e opens it in the
+  editor, `n` creates a file, `d` deletes after a y/n, `q` leaves.
+- **4 new packages (28 total)**: calculator, gui, filemgr, zed (they launch the
+  built in apps, since the kernel has no elf loader to ship them as binaries).
+- keyboard: ctrl+s and ctrl+q are their own key codes now.
+
 ### v1.2.1 test build 4 (unreleased)
 
 - **Backspace actually deletes now.** A stale handler from the first line editor

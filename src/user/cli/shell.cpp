@@ -16,6 +16,7 @@ bool Shell::gui_mode = false;
 bool Shell::should_exit = false;
 char Shell::prompt_buf[64];
 size_t Shell::prompt_len = 2;      // "zilos> " until print_prompt runs
+size_t Shell::prompt_row = 0;
 size_t Shell::rendered_len = 0;
 char Shell::history[MAX_HISTORY][BUFFER_SIZE];
 size_t Shell::history_count = 0;
@@ -84,43 +85,57 @@ void Shell::print_prompt() {
     while (prompt[len]) len++;
     prompt_len = len;
     rendered_len = 0;
+    prompt_row = VGA::get_row();
 }
 
-// rewrite the input line in place: prompt, buffer, then clear whatever longer
-// line was there before, and drop the hardware cursor at the edit position
+// put the hardware cursor where the edit position is. the input line can wrap,
+// so the row is prompt_row plus however many screen rows the offset spans —
+// using VGA::get_row() there is what left the blinking cursor behind on a long
+// line (and why it stopped following afterwards).
+void Shell::sync_line_cursor() {
+    size_t abs = prompt_len + buffer_pos;
+    VGA::set_cursor((int)(abs % VGA::VGA_WIDTH),
+                    (int)(prompt_row + abs / VGA::VGA_WIDTH));
+    VGA::sync_cursor();
+}
+
+// rewrite the input line in place: erase what was there, print the buffer,
+// then put the cursor at the edit position. wrapped lines are handled by doing
+// the math in screen offsets instead of assuming everything fits on one row.
 void Shell::redraw_line() {
     size_t len = 0;
     while (buffer[len]) len++;
-    buffer_pos = buffer_pos > len ? len : buffer_pos;
+    if (buffer_pos > len) buffer_pos = len;
 
-    size_t row = VGA::get_row();
-    size_t start = prompt_len;
+    size_t span = len > rendered_len ? len : rendered_len;
 
-    // no wrap handling: a line that does not fit is reprinted plainly
-    if (start + (len > rendered_len ? len : rendered_len) >= VGA::VGA_WIDTH) {
-        VGA::print(buffer);
-        rendered_len = len;
-        return;
+    // erase the previous content, keeping an eye on the screen scrolling under
+    // us when the line is longer than the row
+    VGA::set_cursor((int)prompt_len, (int)prompt_row);
+    for (size_t i = 0; i < span; i++) VGA::putchar(' ');
+
+    size_t expected_last = prompt_row + (prompt_len + span) / VGA::VGA_WIDTH;
+    size_t actual_last = VGA::get_row();
+    if (expected_last > actual_last) {
+        size_t scrolled = expected_last - actual_last;
+        prompt_row = prompt_row > scrolled ? prompt_row - scrolled : 0;
     }
 
-    // the serial mirror is a stream, not a screen: go back to column 0 and
-    // reprint prompt + line so a terminal shows the edit instead of a smear
-    if (Serial::is_ready()) {
+    // the serial mirror is a stream: reprint the line so a terminal shows the
+    // edit instead of a smear (only meaningful when it does not wrap)
+    if (Serial::is_ready() && prompt_len + span < VGA::VGA_WIDTH) {
         Serial::print("\r");
         Serial::print(prompt);
         Serial::print(buffer);
         for (size_t i = len; i < rendered_len; i++) Serial::print(" ");
         Serial::print("\r");
-        for (size_t i = 0; i < start + buffer_pos; i++) Serial::print(" ");
+        for (size_t i = 0; i < prompt_len + buffer_pos; i++) Serial::print(" ");
     }
 
-    VGA::set_cursor((int)start, (int)row);
-    size_t span = len > rendered_len ? len : rendered_len;
-    for (size_t i = 0; i < span; i++) {
-        VGA::putchar(i < len ? buffer[i] : ' ');
-    }
-    VGA::set_cursor((int)(start + buffer_pos), (int)row);
-    VGA::sync_cursor();
+    VGA::set_cursor((int)prompt_len, (int)prompt_row);
+    for (size_t i = 0; i < len; i++) VGA::putchar(buffer[i]);
+
+    sync_line_cursor();
     rendered_len = len;
 }
 
@@ -295,26 +310,22 @@ void Shell::handle_input(char c) {
     } else if (c == KEY_CODE_LEFT) {
         if (buffer_pos > 0) {
             buffer_pos--;
-            VGA::set_cursor((int)(prompt_len + buffer_pos), (int)VGA::get_row());
-            VGA::sync_cursor();
+            sync_line_cursor();
         }
     } else if (c == KEY_CODE_RIGHT) {
         size_t len = 0;
         while (buffer[len]) len++;
         if (buffer_pos < len) {
             buffer_pos++;
-            VGA::set_cursor((int)(prompt_len + buffer_pos), (int)VGA::get_row());
-            VGA::sync_cursor();
+            sync_line_cursor();
         }
     } else if (c == KEY_CODE_HOME) {
         buffer_pos = 0;
-        VGA::set_cursor((int)prompt_len, (int)VGA::get_row());
-        VGA::sync_cursor();
+        sync_line_cursor();
     } else if (c == KEY_CODE_END) {
         buffer_pos = 0;
         while (buffer[buffer_pos]) buffer_pos++;
-        VGA::set_cursor((int)(prompt_len + buffer_pos), (int)VGA::get_row());
-        VGA::sync_cursor();
+        sync_line_cursor();
     } else if (c == KEY_CODE_DELETE) {
         size_t len = 0;
         while (buffer[len]) len++;
@@ -334,6 +345,7 @@ void Shell::handle_input(char c) {
                 buffer_pos--;
                 if (rendered_len > 0) rendered_len--;
                 VGA::putchar('\b');
+                sync_line_cursor();
             } else {
                 for (size_t i = buffer_pos - 1; i < len; i++) buffer[i] = buffer[i + 1];
                 buffer_pos--;
@@ -360,6 +372,7 @@ void Shell::handle_input(char c) {
                 buffer_pos++;
                 rendered_len++;
                 VGA::putchar(c);
+                sync_line_cursor();
             } else {
                 for (size_t i = len + 1; i > buffer_pos; i--) buffer[i] = buffer[i - 1];
                 buffer[buffer_pos] = c;
