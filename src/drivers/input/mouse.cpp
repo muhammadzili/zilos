@@ -50,6 +50,8 @@ int Mouse::rem_y = 0;
 
 bool Mouse::btn_left = false;
 bool Mouse::btn_right = false;
+bool Mouse::click_flag = false;
+bool Mouse::right_click_flag = false;
 bool Mouse::moved_flag = false;
 bool Mouse::wheel_flag = false;
 int8_t Mouse::wheel_delta = 0;
@@ -359,6 +361,24 @@ bool Mouse::consume_moved() {
     return m;
 }
 
+bool Mouse::consume_click() {
+    bool c = click_flag;
+    click_flag = false;
+    return c;
+}
+
+bool Mouse::consume_right_click() {
+    bool c = right_click_flag;
+    right_click_flag = false;
+    return c;
+}
+
+// the gui polls in its own loop, so drain whatever the controller has queued
+// (an interrupt may have been missed while the screen was being redrawn)
+void Mouse::refresh() {
+    if (present_flag) poll();
+}
+
 void Mouse::tick() {
     // only meaningful while the pointer is in use: nobody moving the mouse for
     // ten seconds is normal, and a full re-init from the timer would fail while
@@ -423,8 +443,13 @@ void Mouse::apply_packet() {
     if (flags & 0x10) dx -= 256;
     if (flags & 0x20) dy -= 256;
 
-    btn_left = (flags & 0x01) != 0;
-    btn_right = (flags & 0x02) != 0;
+    // edge detect the buttons so the gui can ask "was it just clicked?"
+    bool new_left = (flags & 0x01) != 0;
+    bool new_right = (flags & 0x02) != 0;
+    if (new_left && !btn_left) click_flag = true;
+    if (new_right && !btn_right) right_click_flag = true;
+    btn_left = new_left;
+    btn_right = new_right;
 
     if (packet_size == 4) {
         int8_t wheel = (int8_t)packet[3];

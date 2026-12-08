@@ -45,6 +45,17 @@ bool remove(const char* name);
 bool installed(const char* name);
 const char* installed_version(const char* name);
 
+/// ---- graphical front end support --------------------------------------
+/// the updater draws its own window, so the console chat has to be silenced
+void set_quiet(bool quiet);
+/// route download progress to the caller instead of drawing a bar
+void set_progress_hook(void (*fn)(int stage, int got, int expected));
+/// entries in the cached index (call update() first)
+int index_count();
+/// copy entry `i` out of the cached index; false when out of range
+bool index_entry(int i, char* name, int nc, char* version, int vc,
+                 char* type, int tc, char* summary, int sc);
+
 /// helpers used by the script runner
 bool read_text_file(const char* path, char* out, uint32_t max);
 bool write_text_file(const char* path, const char* text);

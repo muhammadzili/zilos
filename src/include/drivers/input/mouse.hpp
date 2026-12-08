@@ -37,6 +37,16 @@ public:
     /// true once per movement, clears the flag
     static bool consume_moved();
 
+    /// true once per left button press (edge, not level), clears the flag
+    static bool consume_click();
+
+    /// true once per right button press
+    static bool consume_right_click();
+
+    /// drain queued packets and return the freshest position/buttons. the gui
+    /// uses this instead of waiting for an interrupt.
+    static void refresh();
+
     static void set_pointer(bool on);
     static bool pointer_enabled();
 
@@ -76,6 +86,8 @@ private:
 
     static bool btn_left;
     static bool btn_right;
+    static bool click_flag;
+    static bool right_click_flag;
     static bool moved_flag;
     static bool wheel_flag;
     static int8_t wheel_delta;

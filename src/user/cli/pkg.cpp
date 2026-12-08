@@ -9,6 +9,14 @@
 namespace Pkg {
 
 
+
+// ---- console output the gui can silence ------------------------------------
+static bool g_quiet = false;
+static void (*g_hook)(int, int, int) = 0;
+
+static void pout(const char* s) { if (!g_quiet) VGA::print(s); }
+static void poutln(const char* s) { if (!g_quiet) VGA::println(s); }
+
 // ---------------------------------------------------------------- progress
 // A real bar: the fill comes from the bytes the server actually sent (the
 // index size or Content-Length). While dns/connect are pending it shows a
@@ -18,14 +26,16 @@ static const int BAR_CELLS = 22;
 static int g_bar_drawn = -1;
 
 static void bar_stage(const char* text) {
+    if (g_quiet) return;
     VGA::putchar('\r');
-    VGA::print("  ");
-    VGA::print(text);
+    pout("  ");
+    pout(text);
     for (int i = 0; text[i]; i++) { }
     g_bar_drawn = -1;
 }
 
 static void bar_bytes(int got, int expected, bool final) {
+    if (g_quiet) return;
     int cells = 0;
     if (expected > 0) {
         cells = (int)(((long)got * BAR_CELLS) / expected);
@@ -36,31 +46,38 @@ static void bar_bytes(int got, int expected, bool final) {
 
     char num[16];
     VGA::putchar('\r');
-    VGA::print("  fetch [");
+    pout("  fetch [");
     for (int i = 0; i < BAR_CELLS; i++) VGA::putchar(i < cells ? '#' : '.');
-    VGA::print("] ");
+    pout("] ");
     if (expected > 0) {
         VGA::itoa((size_t)((cells * 100) / BAR_CELLS), num, 10);
-        VGA::print(num);
-        VGA::print("%  ");
+        pout(num);
+        pout("%  ");
     }
     VGA::itoa((size_t)got, num, 10);
-    VGA::print(num);
+    pout(num);
     if (expected > 0) {
-        VGA::print("/");
+        pout("/");
         VGA::itoa((size_t)expected, num, 10);
-        VGA::print(num);
+        pout(num);
     }
-    VGA::print(" b");
+    pout(" b");
 }
 
 static void bar_newline() {
-    VGA::println("");
+    if (!g_quiet) poutln("");
 }
 
 // called from the http client while a download runs
 static void pkg_progress(int stage, int got, int expected) {
     static int spin = 0;
+
+    if (g_hook) {
+        // the updater draws its own bar and does its own pacing
+        g_hook(stage, got, expected);
+        return;
+    }
+    if (g_quiet) return;
     switch (stage) {
     case 0:
         bar_stage("dns ...");
@@ -101,13 +118,14 @@ static void pkg_progress(int stage, int got, int expected) {
 }
 
 static void stage_line(const char* what, const char* detail) {
-    VGA::print("  ");
-    VGA::print(what);
+    if (g_quiet) return;
+    pout("  ");
+    pout(what);
     if (detail && detail[0]) {
-        VGA::print(" ");
-        VGA::print(detail);
+        pout(" ");
+        pout(detail);
     }
-    VGA::println("");
+    poutln("");
 }
 
 static const char* DEFAULT_REPO = "http://pkg.hasuite.me/zilos";
@@ -182,7 +200,7 @@ const char* repo_url() {
 bool set_repo(const char* url) {
     if (!url || !url[0]) return false;
     if (!starts_with(url, "http://")) {
-        VGA::println("pkg: http:// only (no tls)");
+        poutln("pkg: http:// only (no tls)");
         return false;
     }
 
@@ -193,14 +211,14 @@ bool set_repo(const char* url) {
     buf[n + 1] = '\0';
 
     if (!write_text_file(REPO_CONF, buf)) {
-        VGA::println("pkg: cannot write repo.conf");
+        poutln("pkg: cannot write repo.conf");
         return false;
     }
     VFS::save_to_disk();
 
-    VGA::print("pkg: repo ");
-    VGA::println(url);
-    VGA::println("pkg: run pkg update");
+    pout("pkg: repo ");
+    poutln(url);
+    poutln("pkg: run pkg update");
     return true;
 }
 
@@ -388,8 +406,8 @@ void update() {
     if (n > 0 && url[n - 1] == '/') url[n - 1] = '\0';
     for (const char* s = "/index.txt"; *s; s++) url[slen(url)] = *s;
 
-    VGA::print("pkg: get ");
-    VGA::println(url);
+    pout("pkg: get ");
+    poutln(url);
 
     if (!VFS::get_file(INDEX_CACHE)) {
         VFS::create_file(INDEX_CACHE, false);
@@ -403,11 +421,11 @@ void update() {
     }
 
     if (!HTTP::get(url, INDEX_CACHE, pkg_progress)) {
-        VGA::println("pkg: update failed");
+        poutln("pkg: update failed");
         char old[4096];
         if (read_text_file("/var/cache/pkg/index.txt.bak", old, sizeof(old)) && old[0]) {
             write_text_file(INDEX_CACHE, old);
-            VGA::println("pkg: kept old index");
+            poutln("pkg: kept old index");
         }
         return;
     }
@@ -423,33 +441,33 @@ void update() {
     VFS::save_to_disk();
 
     char buf[16];
-    VGA::print("pkg: ");
+    pout("pkg: ");
     VGA::itoa(count, buf, 10);
-    VGA::print(buf);
-    VGA::print(" pkgs, ");
+    pout(buf);
+    pout(" pkgs, ");
     VGA::itoa(installed_count, buf, 10);
-    VGA::print(buf);
-    VGA::println(" installed");
+    pout(buf);
+    poutln(" installed");
 }
 
 void list() {
     char db[4096];
     if (!read_text_file(DB_FILE, db, sizeof(db)) || db[0] == '\0') {
-        VGA::println("pkg: none installed");
+        poutln("pkg: none installed");
         return;
     }
 
-    VGA::println("installed:");
+    poutln("installed:");
     const char* p = db;
     while (*p) {
         const char* eol = p;
         while (*eol && *eol != '\n') eol++;
 
         if (eol > p) {
-            VGA::print("  ");
+            pout("  ");
             const char* c = p;
             while (c < eol) VGA::putchar(*c++);
-            VGA::println("");
+            poutln("");
         }
         p = (*eol == '\n') ? eol + 1 : eol;
     }
@@ -459,26 +477,26 @@ void list() {
 void available() {
     uint32_t shown = 0;
     for_each_entry([&](Entry& e) {
-        VGA::print("  ");
-        VGA::print(installed(e.name) ? "* " : "  ");
-        VGA::print(e.name);
+        pout("  ");
+        pout(installed(e.name) ? "* " : "  ");
+        pout(e.name);
         int len = slen(e.name);
-        for (int i = len; i < 16; i++) VGA::print(" ");
-        VGA::print(e.version);
-        VGA::print("  ");
-        VGA::println(e.summary);
+        for (int i = len; i < 16; i++) pout(" ");
+        pout(e.version);
+        pout("  ");
+        poutln(e.summary);
         shown++;
         return true;
     });
 
     if (shown == 0) {
-        VGA::println("pkg: no index, run pkg update");
+        poutln("pkg: no index, run pkg update");
     }
 }
 
 void search(const char* query) {
     if (!query || !query[0]) {
-        VGA::println("usage: pkg search <text>");
+        poutln("usage: pkg search <text>");
         return;
     }
 
@@ -499,41 +517,41 @@ void search(const char* query) {
         }
 
         if (match) {
-            VGA::print("  ");
-            VGA::print(e.name);
-            VGA::print("  ");
-            VGA::print(e.version);
-            VGA::print("  ");
-            VGA::println(e.summary);
+            pout("  ");
+            pout(e.name);
+            pout("  ");
+            pout(e.version);
+            pout("  ");
+            poutln(e.summary);
             hits++;
         }
         return true;
     });
 
-    if (hits == 0) VGA::println("pkg: no match");
+    if (hits == 0) poutln("pkg: no match");
 }
 
 void info(const char* name) {
     if (!name || !name[0]) {
-        VGA::println("usage: pkg info <package>");
+        poutln("usage: pkg info <package>");
         return;
     }
 
     Entry e;
     if (!find_entry(name, &e)) {
-        VGA::print("pkg: ");
-        VGA::print(name);
-        VGA::println(": not in the index (run 'pkg update')");
+        pout("pkg: ");
+        pout(name);
+        poutln(": not in the index (run 'pkg update')");
         return;
     }
 
-    VGA::print("name    "); VGA::println(e.name);
-    VGA::print("version "); VGA::println(e.version);
-    VGA::print("size    "); VGA::print(e.size); VGA::println(" b");
-    VGA::print("type    "); VGA::println(e.type);
-    VGA::print("what    "); VGA::println(e.summary);
-    VGA::print("installed ");
-    VGA::println(installed(e.name) ? "yes" : "no");
+    pout("name    "); poutln(e.name);
+    pout("version "); poutln(e.version);
+    pout("size    "); pout(e.size); poutln(" b");
+    pout("type    "); poutln(e.type);
+    pout("what    "); poutln(e.summary);
+    pout("installed ");
+    poutln(installed(e.name) ? "yes" : "no");
 }
 
 // split the payload of a `files` package into VFS writes
@@ -577,8 +595,8 @@ static bool install_files(const char* payload, char* files_out, int files_max) {
         content[m] = '\0';
 
         if (!write_text_file(path, content)) {
-            VGA::print("pkg: cannot write ");
-            VGA::println(path);
+            pout("pkg: cannot write ");
+            poutln(path);
             return false;
         }
 
@@ -590,28 +608,28 @@ static bool install_files(const char* payload, char* files_out, int files_max) {
         p = next;
     }
 
-    if (!any) VGA::println("pkg: empty package");
+    if (!any) poutln("pkg: empty package");
     return any;
 }
 
 bool install(const char* name) {
     if (!name || !name[0]) {
-        VGA::println("usage: pkg install <package>");
+        poutln("usage: pkg install <package>");
         return false;
     }
 
     Entry e;
     if (!find_entry(name, &e)) {
-        VGA::print("pkg: ");
-        VGA::print(name);
-        VGA::println(": not in the index (run 'pkg update')");
+        pout("pkg: ");
+        pout(name);
+        poutln(": not in the index (run 'pkg update')");
         return false;
     }
 
     if (installed(e.name)) {
-        VGA::print("pkg: ");
-        VGA::print(e.name);
-        VGA::println(" already installed");
+        pout("pkg: ");
+        pout(e.name);
+        poutln(" already installed");
         return false;
     }
 
@@ -627,27 +645,27 @@ bool install(const char* name) {
     }
     url[n] = '\0';
 
-    VGA::print("pkg: install ");
-    VGA::print(e.name);
-    VGA::print(" ");
-    VGA::println(e.version);
+    pout("pkg: install ");
+    pout(e.name);
+    pout(" ");
+    poutln(e.version);
 
     const char* tmp = "/tmp/pkg.download";
     if (!VFS::get_file(tmp)) VFS::create_file(tmp, false);
     if (!HTTP::get(url, tmp, pkg_progress)) {
-        VGA::println("pkg: download failed");
+        poutln("pkg: download failed");
         return false;
     }
 
     char body[MAX_FILESIZE];
     if (!read_text_file(tmp, body, sizeof(body))) {
-        VGA::println("pkg: empty download");
+        poutln("pkg: empty download");
         return false;
     }
     VFS::delete_file(tmp);
 
     if (!starts_with(body, "ZPKG1")) {
-        VGA::println("pkg: not a zpkg");
+        poutln("pkg: not a zpkg");
         return false;
     }
 
@@ -658,7 +676,7 @@ bool install(const char* name) {
         sep++;
     }
     if (!sep[0]) {
-        VGA::println("pkg: bad manifest");
+        poutln("pkg: bad manifest");
         return false;
     }
     const char* payload = sep + 3;
@@ -700,19 +718,19 @@ bool install(const char* name) {
 
         // scripts get a shebang-free body; the runner skips '#' lines
         if (!write_text_file(path, payload)) {
-            VGA::println("pkg: write failed");
+            poutln("pkg: write failed");
             return false;
         }
         scpy(files, path, sizeof(files));
         stage_line("write", path);
     } else if (seq(type, "files")) {
         if (!install_files(payload, files, sizeof(files))) {
-            VGA::println("pkg: install failed");
+            poutln("pkg: install failed");
             return false;
         }
         stage_line("write", files);
     } else {
-        VGA::println("pkg: unknown type");
+        poutln("pkg: unknown type");
         return false;
     }
 
@@ -720,29 +738,29 @@ bool install(const char* name) {
     stage_line("sync", "vfs -> disk");
     VFS::save_to_disk();
 
-    VGA::print("pkg: installed ");
-    VGA::print(e.name);
-    VGA::print(" ");
-    VGA::print(e.version);
+    pout("pkg: installed ");
+    pout(e.name);
+    pout(" ");
+    pout(e.version);
     if (desc[0]) {
-        VGA::print(" - ");
-        VGA::print(desc);
+        pout(" - ");
+        pout(desc);
     }
-    VGA::println("");
-    VGA::println("");
+    poutln("");
+    poutln("");
     return true;
 }
 
 bool remove(const char* name) {
     if (!name || !name[0]) {
-        VGA::println("usage: pkg remove <package>");
+        poutln("usage: pkg remove <package>");
         return false;
     }
 
     if (!installed(name)) {
-        VGA::print("pkg: ");
-        VGA::print(name);
-        VGA::println(" is not installed");
+        pout("pkg: ");
+        pout(name);
+        poutln(" is not installed");
         return false;
     }
 
@@ -786,9 +804,56 @@ bool remove(const char* name) {
     db_del(name);
     VFS::save_to_disk();
 
-    VGA::print("pkg: removed ");
-    VGA::println(name);
+    pout("pkg: removed ");
+    poutln(name);
     return true;
 }
+
+
+// ---- graphical front end ---------------------------------------------------
+void set_quiet(bool quiet) { g_quiet = quiet; }
+void set_progress_hook(void (*fn)(int, int, int)) { g_hook = fn; }
+
+int index_count() {
+    char buf[MAX_FILESIZE];
+    if (!read_text_file(INDEX_CACHE, buf, sizeof(buf))) return 0;
+    int n = 0;
+    const char* p = buf;
+    while (*p) {
+        const char* eol = p;
+        while (*eol && *eol != '\n') eol++;
+        if (*p != '#' && *p != '\n' && *p != '\r' && eol > p) n++;
+        p = (*eol == '\n') ? eol + 1 : eol;
+    }
+    return n;
+}
+
+bool index_entry(int want, char* name, int nc, char* version, int vc,
+                 char* type, int tc, char* summary, int sc) {
+    char buf[MAX_FILESIZE];
+    if (!read_text_file(INDEX_CACHE, buf, sizeof(buf))) return false;
+
+    int n = 0;
+    const char* p = buf;
+    while (*p) {
+        const char* eol = p;
+        while (*eol && *eol != '\n') eol++;
+        if (*p != '#' && *p != '\n' && *p != '\r' && eol > p) {
+            if (n == want) {
+                Entry e;
+                if (!parse_line(p, eol, &e)) return false;
+                scpy(name, e.name, nc);
+                scpy(version, e.version, vc);
+                scpy(type, e.type, tc);
+                scpy(summary, e.summary, sc);
+                return true;
+            }
+            n++;
+        }
+        p = (*eol == '\n') ? eol + 1 : eol;
+    }
+    return false;
+}
+
 
 }

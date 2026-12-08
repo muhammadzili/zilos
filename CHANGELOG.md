@@ -42,6 +42,32 @@ serial-console input and a browser build of the OS.
   cycle / Factory reset and quick-command buttons.
 
 
+### v1.2.1 test build 6 (unreleased)
+
+- **A real gui.** Text mode toolkit (`src/user/apps/gfx.cpp`): windows with
+  double line borders, drop shadows, title bars, buttons, checkboxes, progress
+  bars, icon tiles and a taskbar. Everything pokes the vga buffer and tells the
+  mouse driver, so the pointer keeps working over the widgets.
+- **Desktop** (`gui`): background, six icons (Update, Files, Calc, Edit, Shell,
+  Restart) with hover highlight, a system panel (kernel, version, live cmos
+  clock, mouse state), a taskbar and the mouse pointer. Icons are clickable; the
+  keyboard works too (arrows + enter, esc leaves to the shell). Restart asks
+  first and saves the vfs before resetting.
+- **zilOS Update** (`update`): the windows-update flow — it checks the index by
+  itself, lists every package with `[x]` checkboxes and "installed" markers,
+  installs what you ticked with a progress bar fed by the real download bytes
+  (the pkg progress hook drives a gui bar now), and finishes with
+  "Updates installed. Restart to finish." plus `Restart now` / `Later`.
+- **Mouse**: edge detected clicks (`consume_click`/`consume_right_click`) and
+  `Mouse::refresh()` so a gui loop sees movement without waiting for an irq.
+- **Input**: the desktops and the updater only repaint when something changed
+  and `hlt` when idle — redrawing every loop made the screen look half painted
+  (every frame was caught mid-draw) and burned a core.
+- **http**: retry the connection and the whole exchange once when the first
+  request of a session comes back empty (cold arp/dns cache).
+- **Packages**: `gui` now opens the desktop, `updater` opens zilOS Update
+  (29 total).
+
 ### v1.2.1 test build 5 (unreleased)
 
 - **Blinking cursor follows the line.** The line editor assumed the input fits

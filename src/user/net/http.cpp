@@ -111,6 +111,12 @@ bool HTTP::get(const char* url, const char* save_filename, HttpProgress progress
 
     int conn = TCP::connect(server_ip, port);
     if (conn < 0) {
+        // one retry: the first connection on a cold arp cache can be dropped
+        TCP::close(conn);
+        for (volatile int i = 0; i < 200000; i++) { }
+        conn = TCP::connect(server_ip, port);
+    }
+    if (conn < 0) {
         VGA::println("http: connect fail");
         return false;
     }
@@ -163,6 +169,23 @@ bool HTTP::get(const char* url, const char* save_filename, HttpProgress progress
     response[total] = '\0';
 
     TCP::close(conn);
+
+    if (total == 0) {
+        // a lost packet on the first request of a session: try the whole
+        // exchange once more before giving up
+        TCP::close(conn);
+        for (volatile int i = 0; i < 400000; i++) { }
+        int retry = TCP::connect(server_ip, port);
+        if (retry >= 0) {
+            TCP::send(retry, request, pos);
+            while ((received = TCP::receive(retry, response + total, 8192 - total - 1)) > 0) {
+                total += received;
+                if (total >= 8192 - 1) break;
+            }
+            response[total] = '\0';
+            TCP::close(retry);
+        }
+    }
 
     if (total == 0) {
         VGA::println("http: no data");
