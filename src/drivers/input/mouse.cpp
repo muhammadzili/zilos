@@ -513,6 +513,14 @@ void Mouse::set_pointer(bool on) {
     }
 }
 
+void Mouse::hide() {
+    if (!pointer_on) return;
+    if (saved_x >= 0) {
+        VGA::poke_cell(saved_x, saved_y, saved_cell);
+        saved_x = -1;
+    }
+}
+
 void Mouse::invalidate() { saved_x = -1; }
 
 void Mouse::cell_written(int x, int y) {
@@ -529,30 +537,48 @@ void Mouse::cell_written(int x, int y) {
 void Mouse::redraw() {
     if (!pointer_on) return;
 
-    // in scrollback there is no live cell to save, so hide instead of smear
-    if (VGA::is_scrolled_up()) {
-        if (saved_x >= 0) {
+    // irq12 and the shell thread both draw the pointer. without this critical
+    // section the shell can read the pointer's own painted cell as the cell it
+    // should save, and then "restore" the inverted attribute later, which is
+    // exactly the pale trail a fast mouse left behind.
+    uint32_t flags;
+    asm volatile("pushf\n\tpop %0\n\tcli" : "=r"(flags) : : "memory");
+
+    do {
+        // in scrollback there is no live cell to save, so hide instead of smear
+        if (VGA::is_scrolled_up()) {
+            if (saved_x >= 0) {
+                VGA::poke_cell(saved_x, saved_y, saved_cell);
+                saved_x = -1;
+            }
+            break;
+        }
+
+        // Already drawn here: peeking again would read our own painted cell,
+        // store the inverted attribute as the "saved" one and restore that
+        // later, leaving a pale block behind. (poll() and the irq both call
+        // this function for the same position.)
+        if (saved_x == px && saved_y == py) break;
+
+        if (saved_x >= 0 && (saved_x != px || saved_y != py)) {
             VGA::poke_cell(saved_x, saved_y, saved_cell);
             saved_x = -1;
         }
-        return;
-    }
 
-    if (saved_x >= 0 && (saved_x != px || saved_y != py)) {
-        VGA::poke_cell(saved_x, saved_y, saved_cell);
-        saved_x = -1;
-    }
+        saved_x = px;
+        saved_y = py;
+        saved_cell = VGA::peek_cell(px, py);
 
-    saved_x = px;
-    saved_y = py;
-    saved_cell = VGA::peek_cell(px, py);
+        // keep the character under the pointer, swap its colours: an inverted
+        // cell reads as a cursor on any background and restores byte-exact
+        uint8_t attr = (uint8_t)(saved_cell >> 8);
+        uint8_t inverted = (uint8_t)(((attr >> 4) | (attr << 4)) & 0xFF);
+        VGA::poke_cell(px, py, (uint16_t)(saved_cell & 0x00FF) | ((uint16_t)inverted << 8));
 
-    // keep the character under the pointer, swap its colours: an inverted cell
-    // reads as a cursor on any background and restores byte-exact
-    uint8_t attr = (uint8_t)(saved_cell >> 8);
-    uint8_t inverted = (uint8_t)(((attr >> 4) | (attr << 4)) & 0xFF);
-    VGA::poke_cell(px, py, (uint16_t)(saved_cell & 0x00FF) | ((uint16_t)inverted << 8));
+        wheel_delta = 0;
+    } while (0);
+
+    asm volatile("push %0\n\tpopf" :: "r"(flags) : "memory");
+
     VGA::sync_cursor();
-
-    wheel_delta = 0;
 }

@@ -1,0 +1,165 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>zilOS try</title>
+<style>
+  :root { color-scheme: dark; }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; height: 100vh; background: #0b0d10; color: #c8ccd2;
+    font: 13px/1.4 ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+    display: flex; flex-direction: column;
+  }
+  header {
+    display: flex; align-items: center; gap: 10px; flex-wrap: wrap;
+    padding: 8px 10px; background: #12161b; border-bottom: 1px solid #232a33;
+  }
+  .title { color: #e6e9ee; font-weight: 600; }
+  .title span { color: #6b7683; font-weight: 400; }
+  .dot { width: 8px; height: 8px; border-radius: 50%; background: #6b7683; }
+  .dot.on { background: #3fb950; }
+  .dot.busy { background: #d29922; }
+  #status { color: #8b949e; min-width: 15ch; }
+  .spacer { flex: 1; }
+  button {
+    font: inherit; color: #c8ccd2; background: #1b2129; border: 1px solid #2c343e;
+    padding: 5px 9px; border-radius: 5px; cursor: pointer;
+  }
+  button:hover { background: #232b34; }
+  button.active { border-color: #3fb950; color: #d7ffe0; }
+  main { flex: 1; position: relative; overflow: hidden; background: #000; }
+  #screen { width: 100%; height: 100%; }
+  #hint {
+    position: absolute; left: 50%; top: 14px; transform: translateX(-50%);
+    background: #12161bdd; border: 1px solid #232a33; padding: 6px 10px;
+    border-radius: 6px; color: #8b949e; pointer-events: none;
+  }
+  footer {
+    padding: 6px 10px; background: #12161b; border-top: 1px solid #232a33;
+    color: #6b7683; display: flex; gap: 12px; flex-wrap: wrap;
+  }
+  a { color: #58a6ff; text-decoration: none; }
+  @media (max-width: 640px) { .title span, #status { display: none; } }
+</style>
+</head>
+<body>
+<header>
+  <div class="dot" id="dot"></div>
+  <div class="title">zilOS try <span id="ver">v1.2.1</span></div>
+  <div id="status">idle</div>
+  <div class="spacer"></div>
+  <button id="m-setup" class="active">setup</button>
+  <button id="m-live">live</button>
+  <button id="reset">reset</button>
+  <button id="cad">ctrl+alt+del</button>
+  <button id="full">fullscreen</button>
+</header>
+
+<main>
+  <div id="screen"></div>
+  <div id="hint">click the screen first, then type — keyboard goes to the vm</div>
+</main>
+
+<footer>
+  <span>setup = fresh 64 MB disk, the installer wizard</span>
+  <span>live = ram only, nothing saved</span>
+  <span>everyone shares one vm — reset before you start</span>
+  <span><a href="https://github.com/muhammadzili/zilos" target="_blank" rel="noreferrer">github</a></span>
+</footer>
+
+<script type="module">
+import RFB from './core/rfb.js';
+
+const $ = (id) => document.getElementById(id);
+let rfb = null;
+let mode = 'setup';
+let tries = 0;
+const MAX_TRIES = 20;
+
+function setStatus(text, cls) {
+  $('status').textContent = text;
+  $('dot').className = 'dot' + (cls ? ' ' + cls : '');
+}
+
+function setMode(next, restartNow) {
+  if (next === mode && !restartNow) return;
+  mode = next;
+  $('m-setup').className = next === 'setup' ? 'active' : '';
+  $('m-live').className = next === 'live' ? 'active' : '';
+  reset();
+}
+
+async function reset() {
+  setStatus('rebooting', 'busy');
+  if (rfb) { try { rfb.disconnect(); } catch (e) {} rfb = null; }
+  try {
+    await fetch('/api/reset?mode=' + mode, { method: 'POST' });
+  } catch (e) { /* the reconnect below will report it */ }
+  setTimeout(connect, 1500);
+}
+
+function connect() {
+  const proto = location.protocol === 'https:' ? 'wss' : 'ws';
+  const url = proto + '://' + location.host + '/ws';
+
+  setStatus('connecting', 'busy');
+  const target = $('screen');
+  target.innerHTML = '';
+
+  try {
+    rfb = new RFB(target, url, { credentials: { password: '' } });
+  } catch (e) {
+    setStatus('failed', '');
+    return;
+  }
+
+  rfb.scaleViewport = true;
+  rfb.clipViewport = false;
+  rfb.background = '#000';
+  rfb.showDotCursor = true;
+
+  rfb.addEventListener('connect', () => {
+    setStatus('connected', 'on');
+    tries = 0;
+    $('hint').style.display = 'none';
+  });
+  rfb.addEventListener('disconnect', (e) => {
+    $('hint').style.display = '';
+    // qemu takes a few seconds to boot, and a reset restarts it, so always
+    // come back on our own instead of stranding the viewer with a black box
+    tries++;
+    if (tries > MAX_TRIES) {
+      setStatus('gave up - hit reset', '');
+      return;
+    }
+    setStatus(tries < 3 ? 'starting vm' : 'reconnecting ' + tries, 'busy');
+    setTimeout(connect, tries < 3 ? 1200 : 2500);
+  });
+}
+
+async function poll() {
+  try {
+    const r = await fetch('/api/status');
+    const s = await r.json();
+    $('ver').textContent = 'v1.2.1 · ' + s.mode + ' · ' + (s.viewers || 0) + ' viewer' + (s.viewers === 1 ? '' : 's');
+  } catch (e) { /* ignore */ }
+}
+
+$('m-setup').onclick = () => setMode('setup', true);
+$('m-live').onclick = () => setMode('live', true);
+$('reset').onclick = () => reset();
+$('cad').onclick = () => { if (rfb) rfb.sendCtrlAltDel(); };
+$('full').onclick = () => {
+  const el = document.documentElement;
+  if (document.fullscreenElement) document.exitFullscreen();
+  else el.requestFullscreen();
+};
+
+connect();
+poll();
+setInterval(poll, 5000);
+</script>
+</body>
+</html>

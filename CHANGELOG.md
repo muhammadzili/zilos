@@ -44,6 +44,14 @@ serial-console input and a browser build of the OS.
 
 ### v1.2.1 test build 3 (unreleased)
 
+- **try.hasuite.me**: the kernel runs in the browser now (qemu on a vps + noVNC
+  over the cloudflare tunnel, real ps/2 keyboard and mouse). Server in web/try/.
+- **Pointer**: hide the pointer cell before scrolling, guard redraw with a
+  critical section (irq12 and the shell thread both draw), and skip the repaint
+  when the pointer is already at that cell — peeking its own painted cell made
+  it restore the inverted attribute later, which is what left a trail of pale
+  blocks behind a fast mouse.
+
 - **Shell line editor.** Left/right/home/end/delete move and edit inside the
   line. The arrow keys used to be inserted as characters, which is why the
   prompt filled with junk after pressing them. Enter now runs the whole line

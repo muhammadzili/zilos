@@ -25,6 +25,9 @@ make test     # headless boot test
 make run-vbox # qemu with virtualbox's device layout
 ```
 
+online: **https://try.hasuite.me** runs it in the browser (no download) —
+[docs/TRY-ONLINE.md](docs/TRY-ONLINE.md)
+
 windows: iso from releases + [docs/INSTALL-VIRTUALBOX.md](docs/INSTALL-VIRTUALBOX.md)
 (other/unknown 32-bit, 64mb ram, 64mb vdi on the ide controller, optical first).
 virtualbox has no rtl8139, use qemu for networking.
@@ -51,7 +54,7 @@ rust/        in-kernel no_std core
 scripts/     qemu-smoke.sh (boot test), qemu-drive.py (scripted shell)
 ```
 
-docs: [build](docs/BUILD.md) · [packages](docs/PACKAGES.md) · [rust](docs/RUST.md) ·
+docs: [build](docs/BUILD.md) · [try online](docs/TRY-ONLINE.md) · [packages](docs/PACKAGES.md) · [rust](docs/RUST.md) ·
 [architecture](docs/ARCHITECTURE.md) · [windows](docs/INSTALL-VIRTUALBOX.md) · [changelog](CHANGELOG.md)
 
 branches: `main` released, `development` in progress. tags get a release with the iso.

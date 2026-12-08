@@ -29,6 +29,7 @@ zilos/
 - [RUST.md](RUST.md) — the Rust core, its C ABI, how to extend it
 - [ARCHITECTURE.md](ARCHITECTURE.md) — components and boot order
 - [PACKAGES.md](PACKAGES.md) — package format, repo, mirrors
+- [TRY-ONLINE.md](TRY-ONLINE.md) — run it in the browser (try.hasuite.me)
 - [../CHANGELOG.md](../CHANGELOG.md) — version history
 
 ## Building

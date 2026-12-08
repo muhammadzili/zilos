@@ -43,6 +43,9 @@ public:
     /// called by the vga driver after a cell changed at (x, y)
     static void cell_written(int x, int y);
 
+    /// put back the cell under the pointer and stop drawing it (no repaint)
+    static void hide();
+
     /// drop the saved cell (screen cleared / scrolled underneath the pointer)
     static void invalidate();
 

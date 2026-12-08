@@ -89,6 +89,11 @@ void VGA::scroll() {
         scroll_to_bottom();
     }
 
+    // put the pointer's cell back before the rows move: restoring after the
+    // shift paints the saved character at the wrong place, which is what left
+    // the trail of pale blocks behind a fast mouse in the browser
+    Mouse::hide();
+
     // remember the line that is about to leave the screen
     for (size_t x = 0; x < VGA_WIDTH; x++) {
         history[history_head][x] = buffer[x];
