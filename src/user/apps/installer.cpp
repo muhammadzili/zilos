@@ -274,22 +274,22 @@ bool Installer::prompt_text(int y, const char* label, char* buf, int max_len, bo
 
 int Installer::screen_main() {
     static const char* const items[] = {
-        "Install ZilOS to the disk",
-        "Try it live (RAM only, nothing is saved)",
-        "System information",
-        "Reboot",
+        "install to disk",
+        "live (ram only)",
+        "system info",
+        "reboot",
     };
 
-    frame("ZilOS " ZILOS_VERSION " (" ZILOS_CODENAME ") System Setup");
+    frame("zilOS " ZILOS_VERSION " setup");
     center(4, "zilOS setup", C_FG, C_BG);
     center(5, "writes config + vfs to the ata disk", C_DIM, C_BG);
-    footer("UP/DOWN select   ENTER ok   1-4 shortcut   ESC quit");
+    footer("up/down   enter   1-4   esc");
 
     return menu(8, items, 4, 0);
 }
 
 bool Installer::screen_disk() {
-    frame("Setup - target disk");
+    frame("setup: disk");
     center(4, "disk", C_FG, C_BG);
 
     char buf[64];
@@ -298,7 +298,7 @@ bool Installer::screen_disk() {
         center(7, "no ata drive", C_BAD, C_BG);
         center(9, "attach one on the ide controller", C_DIM, C_BG);
         center(10, "virtualbox: storage > ide > add disk", C_DIM, C_BG);
-        footer("ENTER back");
+        footer("enter back");
         Keyboard::wait_get_char();
         return false;
     }
@@ -321,7 +321,7 @@ bool Installer::screen_disk() {
     VGA::print("mode     : lba28 pio");
 
     center(13, "this overwrites the first 400 kb of that disk", C_BAD, C_BG);
-    footer("ENTER continue   ESC back");
+    footer("enter   esc");
 
     char c = Keyboard::wait_get_char();
     return (c == '\n');
@@ -333,7 +333,7 @@ bool Installer::screen_confirm() {
         "Back to the main menu",
     };
 
-    frame("Setup - confirm");
+    frame("setup: confirm");
     center(4, "confirm", C_FG, C_BG);
 
     char buf[32];
@@ -354,7 +354,7 @@ bool Installer::screen_confirm() {
     VGA::set_cursor(BX + 8, 10);
     VGA::print("net      : next step");
 
-    footer("UP/DOWN select   ENTER ok   ESC back");
+    footer("up/down   enter   esc");
 
     int r = menu(13, items, 2, 0);
     return r == 0;
@@ -368,14 +368,14 @@ bool Installer::screen_network() {
     };
 
     while (true) {
-        frame("Setup - network");
+        frame("setup: network");
         center(4, "network", C_FG, C_BG);
 
         if (!RTL8139::is_available()) {
             center(6, "No network card detected.", C_BAD, C_BG);
             center(8, "ZilOS supports the RTL8139 only (QEMU -device rtl8139).", C_DIM, C_BG);
             center(9, "VirtualBox has no RTL8139, so this is expected there.", C_DIM, C_BG);
-            footer("ENTER continue   ESC back");
+            footer("enter   esc");
             char c = Keyboard::wait_get_char();
             if (c == KEY_CODE_ESC) return false;
             g_network_ok = false;
@@ -383,7 +383,7 @@ bool Installer::screen_network() {
             return true;
         }
 
-        footer("UP/DOWN select   ENTER ok   ESC back");
+        footer("up/down   enter   esc");
         int r = menu(12, items, 3, 0);
         if (r < 0) return false;
 
@@ -403,7 +403,7 @@ bool Installer::screen_network() {
                 VGA::set_cursor(BX + 10, 11);
                 VGA::print("gw: ");
                 VGA::print(gw);
-                footer("ENTER continue");
+                footer("enter");
                 Keyboard::wait_get_char();
                 g_network_ok = true;
                 for (int i = 0; i < 5; i++) g_network_method[i] = "dhcp"[i];
@@ -412,7 +412,7 @@ bool Installer::screen_network() {
             }
 
             center(18, "dhcp failed", C_BAD, C_BG);
-            footer("ENTER back");
+            footer("enter back");
             Keyboard::wait_get_char();
             continue;
         }
@@ -422,7 +422,7 @@ bool Installer::screen_network() {
 
             clear_body();
             center(4, "static ip", C_FG, C_BG);
-            footer("ENTER accept   ESC abort");
+            footer("enter   esc abort");
 
             if (!prompt_text(7, "IP      : ", ip, 16, true)) continue;
             if (!prompt_text(9, "Netmask : ", sn, 16, true)) continue;
@@ -433,14 +433,14 @@ bool Installer::screen_network() {
                 !ip_parse(sn, net_config.subnet) ||
                 !ip_parse(gw, net_config.gateway)) {
                 center(16, "bad address", C_BAD, C_BG);
-                footer("ENTER back");
+                footer("enter back");
                 Keyboard::wait_get_char();
                 continue;
             }
             if (dns[0]) {
                 if (!ip_parse(dns, net_config.dns)) {
                     center(16, "bad dns address", C_BAD, C_BG);
-                    footer("ENTER back");
+                    footer("enter back");
                     Keyboard::wait_get_char();
                     continue;
                 }
@@ -455,7 +455,7 @@ bool Installer::screen_network() {
             write_network_config(true);
 
             center(16, "saved", C_OK, C_BG);
-            footer("ENTER continue");
+            footer("enter");
             Keyboard::wait_get_char();
             return true;
         }
@@ -468,7 +468,7 @@ bool Installer::screen_network() {
 }
 
 void Installer::screen_sysinfo() {
-    frame("System information");
+    frame("system info");
 
     char buf[32];
 
@@ -519,7 +519,7 @@ void Installer::screen_sysinfo() {
     VGA::set_color(VGA::entry_color(C_DIM, C_BG));
     VGA::print("files live in ram until save/sync.");
 
-    footer("any key back");
+    footer("any key");
     Keyboard::wait_get_char();
 }
 
@@ -527,10 +527,10 @@ void Installer::screen_username() {
     char name[24] = "zil";
 
     while (true) {
-        frame("Setup - user account");
+        frame("setup: user");
         center(4, "user", C_FG, C_BG);
         center(6, "becomes whoami + prompt", C_DIM, C_BG);
-        footer("ENTER accept   ESC back");
+        footer("enter   esc");
 
         if (!prompt_text(9, "Username: ", name, 20, false)) return;
 
@@ -550,7 +550,7 @@ void Installer::screen_installing() {
         "Saving the configuration",
     };
 
-    frame("Setup - installing");
+    frame("setup: writing");
 
     for (int step = 0; step < 5; step++) {
         for (int pct = step * 20; pct <= (step + 1) * 20; pct += 4) {
@@ -575,17 +575,17 @@ void Installer::screen_installing() {
     VGA::set_cursor(BX + 4, 19);
     VGA::print(ok ? "config written" : "disk write failed");
 
-    footer("please wait");
+    footer("working");
     Timer::sleep_ms(400);
 }
 
 void Installer::screen_complete() {
-    frame("Setup - finished");
+    frame("setup: done");
     center(6, "installed", C_OK, C_BG);
     center(8, "zilOS " ZILOS_VERSION " written to the disk", C_FG, C_BG);
     center(10, "next boot goes to the shell", C_DIM, C_BG);
     center(12, "help | pkg update", C_DIM, C_BG);
-    footer("ENTER boot ZilOS");
+    footer("enter boot");
 
     while (Keyboard::wait_get_char() != '\n');
 
