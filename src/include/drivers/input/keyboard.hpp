@@ -24,6 +24,9 @@
 #define KEY_CODE_CTRL_L    ((char)0x86)
 #define KEY_CODE_CTRL_C    ((char)0x87)
 #define KEY_CODE_ESC       ((char)0x88)
+#define KEY_CODE_HOME      ((char)0x89)
+#define KEY_CODE_END       ((char)0x8A)
+#define KEY_CODE_DELETE    ((char)0x8B)
 
 class Keyboard {
 public:

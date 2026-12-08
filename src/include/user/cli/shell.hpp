@@ -24,6 +24,7 @@ private:
     static size_t history_walk;    // how many steps back we are
 
     static void print_prompt();
+    static void redraw_line();
     static void handle_input(char c);
     static void execute_command();
 
@@ -35,4 +36,6 @@ private:
     static bool gui_mode;
     static bool should_exit;
     static char prompt_buf[64];
+    static size_t prompt_len;      // visible length of the prompt
+    static size_t rendered_len;    // characters of the buffer currently on screen
 };

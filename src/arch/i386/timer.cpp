@@ -49,6 +49,20 @@ uint32_t Timer::uptime_ms() {
     return ticks_to_ms(timer_ticks);
 }
 
+uint32_t Timer::micros() {
+    // latch channel 0 and read the 16-bit counter (counts down at 1.193 MHz)
+    outb(PIT_CMD_PORT, 0x00);
+    uint8_t lo = inb(PIT_CHANNEL_0);
+    uint8_t hi = inb(PIT_CHANNEL_0);
+    uint16_t count = (uint16_t)(lo | (hi << 8));
+
+    uint32_t per_tick = PIT_FREQ / timer_frequency;      // counts per tick
+    uint32_t into_tick = per_tick > count ? per_tick - count : 0;
+
+    uint64_t total_ticks_in = (uint64_t)timer_ticks * per_tick + into_tick;
+    return (uint32_t)((total_ticks_in * 1000000ULL) / PIT_FREQ);
+}
+
 uint32_t Timer::uptime_seconds() {
     return ticks_to_ms(timer_ticks) / 1000;
 }

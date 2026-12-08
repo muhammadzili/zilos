@@ -29,6 +29,8 @@ public:
 
     static void set_cursor(int x, int y);
     static void sync_cursor();
+    static size_t get_row() { return row; }
+    static size_t get_column() { return column; }
 
     /// raw cell access (the mouse pointer saves/restores what it covers)
     static uint16_t peek_cell(int x, int y);

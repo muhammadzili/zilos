@@ -286,7 +286,7 @@ void Commands::cmd_hw() {
     VGA::print(buf);
     VGA::println(" (ps/2)");
     VGA::print("  mouse   ");
-    VGA::println(Mouse::present() ? "ps/2 aux (irq12)" : "none");
+    VGA::println(Mouse::present() ? (Mouse::wheel_seen() ? "ps/2 aux + wheel (irq12)" : "ps/2 aux (irq12)") : "none");
 
     VGA::println("");
     VGA::println("io");
@@ -313,15 +313,51 @@ void Commands::cmd_hw() {
     VGA::println(zilos_rust_available() ? zilos_rust_version() : "not linked");
 }
 
+// copy the first word of `in` into `out` and return the rest (skipping spaces)
+static const char* m_first(const char* in, char* out, size_t max) {
+    size_t n = 0;
+    while (in && *in == ' ') in++;
+    while (in && *in && *in != ' ' && n + 1 < max) out[n++] = *in++;
+    out[n] = '\0';
+    while (in && *in == ' ') in++;
+    return in ? in : "";
+}
+
 void Commands::cmd_mouse(const char* args) {
-    if (args && args[0] && m_eq(args, "on")) {
+    char sub[16];
+    const char* rest = m_first(args, sub, sizeof(sub));
+
+    if (sub[0] && m_eq(sub, "on")) {
         Mouse::set_pointer(true);
         VGA::println("mouse: pointer on");
         return;
     }
-    if (args && args[0] && m_eq(args, "off")) {
+    if (sub[0] && m_eq(sub, "off")) {
         Mouse::set_pointer(false);
         VGA::println("mouse: pointer off");
+        return;
+    }
+    if (sub[0] && m_eq(sub, "reset")) {
+        // re-runs the 8042 + device bring-up: use it when the pointer stops
+        // moving (a hypervisor can drop the device when it grabs the mouse)
+        bool ok = Mouse::reset();
+        VGA::println(ok ? "mouse: reset ok" : "mouse: reset failed");
+        return;
+    }
+    if (sub[0] && m_eq(sub, "speed")) {
+        int v = 0;
+        const char* p = rest;
+        while (*p && (*p < '0' || *p > '9')) p++;
+        while (*p >= '0' && *p <= '9') { v = v * 10 + (*p - '0'); p++; }
+        if (v < 1 || v > 10) {
+            VGA::println("usage: mouse speed 1..10");
+            return;
+        }
+        Mouse::set_speed((uint32_t)v);
+        VGA::print("mouse: speed ");
+        char b[8];
+        VGA::itoa(Mouse::speed(), b, 10);
+        VGA::println(b);
         return;
     }
 
@@ -331,17 +367,36 @@ void Commands::cmd_mouse(const char* args) {
     }
 
     char buf[16];
-    VGA::print("mouse: x=");
+    VGA::print("mouse  x=");
     VGA::itoa(Mouse::x(), buf, 10);
     VGA::print(buf);
     VGA::print(" y=");
     VGA::itoa(Mouse::y(), buf, 10);
     VGA::print(buf);
-    VGA::print(" btn=");
+    VGA::print("  btn=");
     VGA::print(Mouse::left() ? "L" : "-");
     VGA::println(Mouse::right() ? "R" : "-");
-    VGA::print("ptr: ");
-    VGA::println(Mouse::pointer_enabled() ? "on" : "off (mouse on)");
+
+    VGA::print("device ");
+    uint8_t id = Mouse::device_id();
+    if (id == 0x03) VGA::print("ps/2 + wheel");
+    else if (id == 0x04) VGA::print("ps/2 5 button");
+    else VGA::print("ps/2 standard");
+    VGA::println(Mouse::silent() ? "  (silent, run mouse reset)" : "");
+
+    VGA::print("packets ");
+    VGA::itoa(Mouse::packets(), buf, 10);
+    VGA::print(buf);
+    VGA::print("  resync ");
+    VGA::itoa(Mouse::resyncs(), buf, 10);
+    VGA::print(buf);
+    VGA::print("  speed ");
+    VGA::itoa(Mouse::speed(), buf, 10);
+    VGA::println(buf);
+
+    VGA::print("pointer ");
+    if (Mouse::pointer_enabled()) VGA::println("on");
+    else VGA::println("off  (mouse on | off | reset | speed 1..10)");
 }
 
 // --- script runner ---------------------------------------------------------
@@ -448,4 +503,99 @@ bool Commands::run_script(const char* name, const char* args) {
 
     g_script_depth--;
     return true;
+}
+// ------------------------------------------------------------------ kbench
+// times the kernel's hot paths so an "optimisation" claim comes with numbers
+// instead of adjectives. the scroll case runs the old cell loop and the new
+// rep movsw one back to back on the same screen.
+void Commands::cmd_kbench() {
+    char buf[24];
+    uint16_t* screen = (uint16_t*)VGA::video_base();
+    const uint32_t W = 80;
+    const uint32_t H = 25;
+    const uint32_t N = 200;
+
+    uint32_t t0 = Timer::micros();
+    for (uint32_t n = 0; n < N; n++) {
+        for (uint32_t y = 1; y < H; y++) {
+            for (uint32_t x = 0; x < W; x++) {
+                screen[(y - 1) * W + x] = screen[y * W + x];
+            }
+        }
+        for (uint32_t x = 0; x < W; x++) {
+            screen[(H - 1) * W + x] = (uint16_t)(' ' | (0x07 << 8));
+        }
+    }
+    uint32_t old_us = Timer::micros() - t0;
+
+    t0 = Timer::micros();
+    for (uint32_t n = 0; n < N; n++) {
+        uint32_t dst = VGA::video_base();
+        uint32_t src = dst + W * 2;
+        uint32_t words = (H - 1) * W;
+        asm volatile("cld; rep movsw" : "+D"(dst), "+S"(src), "+c"(words) : : "memory");
+        uint16_t blank = (uint16_t)(' ' | (0x07 << 8));
+        dst = VGA::video_base() + (H - 1) * W * 2;
+        words = W;
+        asm volatile("cld; rep stosw" : "+D"(dst), "+c"(words) : "a"(blank) : "memory");
+    }
+    uint32_t new_us = Timer::micros() - t0;
+
+    VGA::print("scroll  ");
+    VGA::itoa(old_us, buf, 10);
+    VGA::print(buf);
+    VGA::print(" us -> ");
+    VGA::itoa(new_us, buf, 10);
+    VGA::print(buf);
+    VGA::print(" us for ");
+    VGA::itoa(N, buf, 10);
+    VGA::print(buf);
+    VGA::print(" lines");
+    if (new_us > 0) {
+        VGA::print("  (");
+        VGA::itoa(old_us / new_us, buf, 10);
+        VGA::print(buf);
+        VGA::println("x)");
+    } else {
+        VGA::println("");
+    }
+
+    // pmm: allocate + free one frame, 1000 times
+    t0 = Timer::micros();
+    uint32_t ok = 0;
+    for (int i = 0; i < 1000; i++) {
+        void* f = Memory::PMM::allocate_frame();
+        if (f) { ok++; Memory::PMM::free_frame(f); }
+    }
+    uint32_t pmm_us = Timer::micros() - t0;
+    VGA::print("pmm     ");
+    VGA::itoa(pmm_us ? (ok * 1000000u) / pmm_us : 0, buf, 10);
+    VGA::print(buf);
+    VGA::print(" alloc+free/s (");
+    VGA::itoa(ok, buf, 10);
+    VGA::print(buf);
+    VGA::println(" of 1000 ok)");
+
+    // heap: 64 byte blocks
+    t0 = Timer::micros();
+    void* blocks[32];
+    uint32_t rounds = 0;
+    for (int r = 0; r < 200; r++) {
+        int got = 0;
+        for (int i = 0; i < 32; i++) {
+            blocks[i] = Memory::Heap::allocate(64);
+            if (!blocks[i]) break;
+            got++;
+        }
+        for (int i = 0; i < got; i++) Memory::Heap::free(blocks[i]);
+        if (got == 32) rounds++;
+    }
+    uint32_t heap_us = Timer::micros() - t0;
+    VGA::print("heap    ");
+    VGA::itoa(heap_us ? (rounds * 64u * 1000000u) / heap_us : 0, buf, 10);
+    VGA::print(buf);
+    VGA::print(" ops/s (");
+    VGA::itoa(Memory::Heap::get_free(), buf, 10);
+    VGA::print(buf);
+    VGA::println(" b free)");
 }

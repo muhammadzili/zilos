@@ -33,7 +33,7 @@ static void zedit_draw_ui(const char* filename) {
     // footer (grey) fr
     uint8_t f_color = VGA::entry_color(VGA_COLOR_BLACK, VGA_COLOR_LIGHT_GREY);
     for (int i = 0; i < 80; i++) zedit_put_hw(i, 24, ' ', f_color);
-    const char* help = "ARROWS: Navigation  |  BACKSPACE: Delete  |  ESC: Save & Exit";
+    const char* help = "ARROWS: Move   DEL/BACKSPACE: Delete   ESC: Save & Exit";
     for(int i=0; help[i]; i++) zedit_put_hw(2+i, 24, help[i], f_color);
 }
 
@@ -78,7 +78,9 @@ void Editor::start(const char* filename) {
         
         char c = Keyboard::wait_get_char(); // blocking call fr
         if (c == 0) continue;
-        if (c == 27) break; // esc key fr
+        // the keyboard driver translates esc to KEY_CODE_ESC; accept the raw
+        // scan code too so serial terminals still work
+        if (c == 27 || c == KEY_CODE_ESC) break; // save & exit fr
 
         if (c == (char)0x80) { // up arrow fr
             if (cur_y > 0) cur_y--;
@@ -90,6 +92,15 @@ void Editor::start(const char* filename) {
         } else if (c == (char)0x83) { // right arrow fr
             if (cur_x < 79) cur_x++;
             else if (cur_y < 22) { cur_x = 0; cur_y++; }
+        } else if (c == KEY_CODE_HOME) {
+            cur_x = 0;
+        } else if (c == KEY_CODE_END) {
+            cur_x = 79;
+        } else if (c == KEY_CODE_DELETE) {
+            // pull the rest of the row one cell to the left
+            for (int x = cur_x; x < 79; x++) grid[cur_y][x] = grid[cur_y][x + 1];
+            grid[cur_y][79] = ' ';
+            zedit_refresh_grid();
         } else if (c == '\b') {
             if (cur_x > 0) {
                 cur_x--;

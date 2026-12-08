@@ -20,6 +20,10 @@ uint32_t ms_to_ticks(uint32_t ms);
 uint32_t ticks_to_ms(uint32_t ticks);
 
 uint32_t uptime_ms();
+
+/// microseconds since boot, 1.19 MHz resolution (pit counter + tick count).
+/// the 100 Hz tick alone is far too coarse to time a screen scroll.
+uint32_t micros();
 uint32_t uptime_seconds();
 
 /// hlt-wait for `ms` milliseconds

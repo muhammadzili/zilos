@@ -212,7 +212,9 @@ char Keyboard::scancode_to_ascii(uint8_t scancode) {
     if (scancode == 0x4D) return KEY_CODE_RIGHT;
     if (scancode == 0x49) return KEY_CODE_PAGE_UP;
     if (scancode == 0x51) return KEY_CODE_PAGE_DOWN;
-    if (extended && scancode == 0x53) return '\b'; // delete acts as backspace
+    if (scancode == 0x47) return KEY_CODE_HOME;
+    if (scancode == 0x4F) return KEY_CODE_END;
+    if (scancode == 0x53) return KEY_CODE_DELETE;
     if (scancode == 0x01) return KEY_CODE_ESC;
 
     if (is_ctrl_pressed) {

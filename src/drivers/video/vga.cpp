@@ -1,4 +1,5 @@
 #include "drivers/video/vga.hpp"
+#include "drivers/input/mouse.hpp"
 #include "drivers/serial/serial.hpp"
 #include "utils/ports.hpp"
 
@@ -55,16 +56,16 @@ void VGA::initialize() {
 
 // clear screen
 void VGA::clear() {
-    for (size_t y = 0; y < VGA_HEIGHT; y++) {
-        for (size_t x = 0; x < VGA_WIDTH; x++) {
-            const size_t index = y * VGA_WIDTH + x;
-            buffer[index] = ' ' | (color << 8);
-        }
-    }
+    // one stosw for the whole screen instead of 2000 bounds-checked writes
+    uint16_t blank = (uint16_t)(' ' | (color << 8));
+    uint32_t dst = vid_base;
+    uint32_t words = (uint32_t)(VGA_WIDTH * VGA_HEIGHT);
+    asm volatile("cld; rep stosw" : "+D"(dst), "+c"(words) : "a"(blank) : "memory");
     row = 0;
     column = 0;
     scroll_offset = 0;
     in_scrollback = false;
+    Mouse::invalidate();
     update_cursor(0, 0);
 
     // marker in the serial log so a clear isn't just a random gap when
@@ -95,18 +96,28 @@ void VGA::scroll() {
     history_head = (history_head + 1) % SCROLLBACK_LINES;
     if (history_count < SCROLLBACK_LINES) history_count++;
 
-    // move rows 1..H-1 to 0..H-2
-    for (size_t y = 1; y < VGA_HEIGHT; y++) {
-        for (size_t x = 0; x < VGA_WIDTH; x++) {
-            buffer[(y - 1) * VGA_WIDTH + x] = buffer[y * VGA_WIDTH + x];
-        }
-    }
-    for (size_t x = 0; x < VGA_WIDTH; x++) {
-        buffer[(VGA_HEIGHT - 1) * VGA_WIDTH + x] = ' ' | (color << 8);
-    }
+    // move rows 1..H-1 to 0..H-2 with one rep movsw: the old nested loop did
+    // 1920 loads+stores with a multiply per cell
+    uint32_t dst = vid_base;
+    uint32_t src = vid_base + VGA_WIDTH * 2;
+    uint32_t words = (uint32_t)((VGA_HEIGHT - 1) * VGA_WIDTH);
+    asm volatile("cld; rep movsw"
+                 : "+D"(dst), "+S"(src), "+c"(words)
+                 :
+                 : "memory");
+
+    // blank the new bottom row
+    uint16_t blank = (uint16_t)(' ' | (color << 8));
+    dst = vid_base + (uint32_t)((VGA_HEIGHT - 1) * VGA_WIDTH * 2);
+    words = (uint32_t)VGA_WIDTH;
+    asm volatile("cld; rep stosw" : "+D"(dst), "+c"(words) : "a"(blank) : "memory");
 
     row = VGA_HEIGHT - 1;
     if (column > VGA_WIDTH) column = 0;
+
+    // every cell moved up one row, so the copy under the pointer is stale
+    Mouse::invalidate();
+    if (Mouse::pointer_enabled()) Mouse::poll();
 }
 
 void VGA::scroll_to_bottom() {
@@ -226,8 +237,14 @@ bool VGA::is_scrolled_up() {
 
 // putchar
 void VGA::putchar(char c) {
-    // mirror everything to COM1 so the kernel can be watched headless
-    Serial::write_char(c);
+    // mirror everything to COM1 so the kernel can be watched headless. a
+    // backspace is sent as the three-byte erase sequence, otherwise terminals
+    // leave the deleted character on screen
+    if (c == '\b' && Serial::is_ready()) {
+        Serial::print("\b \b");
+    } else {
+        Serial::write_char(c);
+    }
 
     if (in_scrollback && c != 0) {
         scroll_to_bottom();
@@ -244,20 +261,24 @@ void VGA::putchar(char c) {
         if (column > 0) {
             column--;
             buffer[row * VGA_WIDTH + column] = ' ' | (color << 8);
+            Mouse::cell_written((int)column, (int)row);
         } else if (row > 0) {
             row--;
             column = VGA_WIDTH - 1;
             buffer[row * VGA_WIDTH + column] = ' ' | (color << 8);
+            Mouse::cell_written((int)column, (int)row);
         }
     } else if (c == '\t') {
         // 4 column tab stops, so `ls`-style output lines up
         size_t stop = (column + 4) & ~(size_t)3;
         while (column < stop && column < VGA_WIDTH) {
             buffer[row * VGA_WIDTH + column] = ' ' | (color << 8);
+            Mouse::cell_written((int)column, (int)row);
             column++;
         }
     } else {
         buffer[row * VGA_WIDTH + column] = c | (color << 8);
+        Mouse::cell_written((int)column, (int)row);
         if (++column == VGA_WIDTH) {
             column = 0;
             if (++row == VGA_HEIGHT) {

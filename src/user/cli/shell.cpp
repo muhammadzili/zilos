@@ -6,6 +6,8 @@
 #include "fs/vfs.hpp"
 #include "kernel/boot.hpp"
 #include "arch/i386/timer.hpp"
+#include "drivers/serial/serial.hpp"
+#include "drivers/input/mouse.hpp"
 
 char Shell::buffer[BUFFER_SIZE];
 size_t Shell::buffer_pos = 0;
@@ -13,6 +15,8 @@ const char* Shell::prompt = "zilos> ";
 bool Shell::gui_mode = false;
 bool Shell::should_exit = false;
 char Shell::prompt_buf[64];
+size_t Shell::prompt_len = 2;      // "zilos> " until print_prompt runs
+size_t Shell::rendered_len = 0;
 char Shell::history[MAX_HISTORY][BUFFER_SIZE];
 size_t Shell::history_count = 0;
 size_t Shell::history_walk = 0;
@@ -76,12 +80,54 @@ void Shell::init_gui_mode(const char* username) {
 
 void Shell::print_prompt() {
     VGA::print(prompt);
+    size_t len = 0;
+    while (prompt[len]) len++;
+    prompt_len = len;
+    rendered_len = 0;
+}
+
+// rewrite the input line in place: prompt, buffer, then clear whatever longer
+// line was there before, and drop the hardware cursor at the edit position
+void Shell::redraw_line() {
+    size_t len = 0;
+    while (buffer[len]) len++;
+    buffer_pos = buffer_pos > len ? len : buffer_pos;
+
+    size_t row = VGA::get_row();
+    size_t start = prompt_len;
+
+    // no wrap handling: a line that does not fit is reprinted plainly
+    if (start + (len > rendered_len ? len : rendered_len) >= VGA::VGA_WIDTH) {
+        VGA::print(buffer);
+        rendered_len = len;
+        return;
+    }
+
+    // the serial mirror is a stream, not a screen: go back to column 0 and
+    // reprint prompt + line so a terminal shows the edit instead of a smear
+    if (Serial::is_ready()) {
+        Serial::print("\r");
+        Serial::print(prompt);
+        Serial::print(buffer);
+        for (size_t i = len; i < rendered_len; i++) Serial::print(" ");
+        Serial::print("\r");
+        for (size_t i = 0; i < start + buffer_pos; i++) Serial::print(" ");
+    }
+
+    VGA::set_cursor((int)start, (int)row);
+    size_t span = len > rendered_len ? len : rendered_len;
+    for (size_t i = 0; i < span; i++) {
+        VGA::putchar(i < len ? buffer[i] : ' ');
+    }
+    VGA::set_cursor((int)(start + buffer_pos), (int)row);
+    VGA::sync_cursor();
+    rendered_len = len;
 }
 
 // --- command history -------------------------------------------------------
 
 void Shell::remember_command() {
-    if (buffer_pos == 0) return;
+    if (buffer[0] == '\0') return;
 
     // don't store the same command twice in a row
     if (history_count > 0) {
@@ -96,11 +142,15 @@ void Shell::remember_command() {
 
 // erase what the user typed and drop the cursor back to the prompt
 void Shell::clear_line() {
-    while (buffer_pos > 0) {
-        VGA::putchar('\b');
-        buffer_pos--;
+    if (buffer_pos == 0 && rendered_len == 0) {
+        buffer[0] = '\0';
+        buffer_pos = 0;
+        return;
     }
+    buffer[0] = '\0';
     buffer_pos = 0;
+    redraw_line();
+    buffer[0] = '\0';
 }
 
 void Shell::recall_history(int steps_back) {
@@ -117,17 +167,24 @@ void Shell::recall_history(int steps_back) {
 
     size_t idx = (history_count - (size_t)steps_back) % MAX_HISTORY;
     shell_strcpy(buffer, history[idx]);
+    buffer_pos = 0;
     while (buffer[buffer_pos]) buffer_pos++;
-    VGA::print(buffer);
+    redraw_line();
 }
 
 // --- input handling --------------------------------------------------------
 
 // execute_command: handle parsing and running the user input fr
 void Shell::execute_command() {
-    buffer[buffer_pos] = '\0';
+    // the whole line runs, wherever the edit cursor happened to be (before,
+    // buffer_pos was the terminator and enter mid-line truncated the command)
+    size_t line_len = 0;
+    while (buffer[line_len]) line_len++;
+    buffer[line_len] = '\0';
+    buffer_pos = line_len;
 
-    if (buffer_pos == 0) {
+    if (line_len == 0) {
+        buffer[0] = '\0';
         print_prompt();
         return;
     }
@@ -141,16 +198,16 @@ void Shell::execute_command() {
     args[0] = '\0';
 
     size_t i = 0;
-    while (i < buffer_pos && buffer[i] != ' ') {
+    while (i < line_len && buffer[i] != ' ') {
         cmd[i] = buffer[i];
         i++;
     }
     cmd[i] = '\0';
 
-    if (i < buffer_pos && buffer[i] == ' ') {
+    if (i < line_len && buffer[i] == ' ') {
         i++;
         size_t j = 0;
-        while (i < buffer_pos && j < BUFFER_SIZE - 1) {
+        while (i < line_len && j < BUFFER_SIZE - 1) {
             args[j] = buffer[i];
             i++; j++;
         }
@@ -172,6 +229,9 @@ void Shell::execute_command() {
         Commands::execute(cmd, args);
     }
 
+    // the line is done: drop it, otherwise the stale tail is still in the
+    // buffer and the line editor would reprint/insert into it
+    buffer[0] = '\0';
     buffer_pos = 0;
     print_prompt();
 }
@@ -237,10 +297,79 @@ void Shell::handle_input(char c) {
     } else if (c == KEY_CODE_TAB) {
         // tab: complete a command name when there is exactly one match
         Commands::complete(buffer, &buffer_pos);
+    } else if (c == KEY_CODE_LEFT) {
+        if (buffer_pos > 0) {
+            buffer_pos--;
+            VGA::set_cursor((int)(prompt_len + buffer_pos), (int)VGA::get_row());
+            VGA::sync_cursor();
+        }
+    } else if (c == KEY_CODE_RIGHT) {
+        size_t len = 0;
+        while (buffer[len]) len++;
+        if (buffer_pos < len) {
+            buffer_pos++;
+            VGA::set_cursor((int)(prompt_len + buffer_pos), (int)VGA::get_row());
+            VGA::sync_cursor();
+        }
+    } else if (c == KEY_CODE_HOME) {
+        buffer_pos = 0;
+        VGA::set_cursor((int)prompt_len, (int)VGA::get_row());
+        VGA::sync_cursor();
+    } else if (c == KEY_CODE_END) {
+        buffer_pos = 0;
+        while (buffer[buffer_pos]) buffer_pos++;
+        VGA::set_cursor((int)(prompt_len + buffer_pos), (int)VGA::get_row());
+        VGA::sync_cursor();
+    } else if (c == KEY_CODE_DELETE) {
+        size_t len = 0;
+        while (buffer[len]) len++;
+        if (buffer_pos < len) {
+            for (size_t i = buffer_pos; i < len; i++) buffer[i] = buffer[i + 1];
+            redraw_line();
+        }
+    } else if (c == '\b') {
+        // delete the character left of the cursor, not just the last one
+        size_t len = 0;
+        while (buffer[len]) len++;
+        if (buffer_pos > 0) {
+            if (buffer_pos == len) {
+                // plain delete at the end of the line: no redraw needed
+                buffer[--len] = '\0';
+                buffer_pos--;
+                if (rendered_len > 0) rendered_len--;
+                VGA::putchar('\b');
+            } else {
+                for (size_t i = buffer_pos - 1; i < len; i++) buffer[i] = buffer[i + 1];
+                buffer_pos--;
+                redraw_line();
+            }
+        }
+    } else if (c == '\n') {
+        VGA::putchar('\n');
+        execute_command();
+        history_walk = 0;
+    } else if (c == KEY_CODE_TAB) {
+        // tab: complete a command name when there is exactly one match
+        Commands::complete(buffer, &buffer_pos);
+        redraw_line();
     } else {
         if (buffer_pos < BUFFER_SIZE - 1) {
-            buffer[buffer_pos++] = c;
-            VGA::putchar(c);
+            size_t len = 0;
+            while (buffer[len]) len++;
+            if (buffer_pos == len) {
+                // appending: just echo the character (cheap path, keeps the
+                // serial mirror readable)
+                buffer[len] = c;
+                buffer[len + 1] = '\0';
+                buffer_pos++;
+                rendered_len++;
+                VGA::putchar(c);
+            } else {
+                for (size_t i = len + 1; i > buffer_pos; i--) buffer[i] = buffer[i - 1];
+                buffer[buffer_pos] = c;
+                buffer_pos++;
+                redraw_line();
+            }
         }
     }
 }
@@ -261,6 +390,10 @@ void Shell::run() {
         if (c != 0) {
             handle_input(c);
         } else {
+            // keep the pointer's saved cell in sync and revive a device that
+            // stopped reporting (hypervisors drop it when they take the mouse)
+            Mouse::tick();
+            if (Mouse::pointer_enabled()) Mouse::poll();
             // sleep until the next interrupt instead of burning the CPU in a
             // polling loop (that is what made the VM feel unresponsive)
             asm volatile("hlt");

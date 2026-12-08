@@ -175,6 +175,8 @@ void Commands::execute(const char* cmd, const char* args) {
         cmd_tasks();
     } else if (strcmp(cmd, "panic")) {
         cmd_panic(args);
+    } else if (strcmp(cmd, "kbench")) {
+        cmd_kbench();
     } else if (strcmp(cmd, "hw")) {
         cmd_hw();
     } else if (strcmp(cmd, "mouse")) {
@@ -204,7 +206,7 @@ void Commands::cmd_help() {
     VGA::println("text    grep head tail wc man which");
     VGA::println("pkg     pkg update|avail|search|info|install|remove|repo");
     VGA::println("proc    ps tasks top kill");
-    VGA::println("sys     free df hw sysinfo dmesg date uptime hostname cpu");
+    VGA::println("sys     free df hw sysinfo dmesg date uptime hostname cpu kbench");
     VGA::println("net     net ifconfig ping dns wget");
     VGA::println("rust    rust bench crc");
     VGA::println("misc    mouse [on|off] panic <msg> sleep <ms> reboot shutdown");
@@ -1129,7 +1131,7 @@ static const char* const command_names[] = {
     "sleep", "sync", "ps", "top", "kill", "sysinfo", "vmstat", "debug",
     "rust", "bench", "crc",
     "grep", "head", "tail", "wc", "cp", "mv", "history", "man", "which",
-    "pkg", "tasks", "panic", "hw", "mouse", "run",
+    "pkg", "tasks", "panic", "hw", "mouse", "run", "kbench",
     0
 };
 

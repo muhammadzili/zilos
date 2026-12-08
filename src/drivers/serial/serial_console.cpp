@@ -53,8 +53,8 @@ static void handle_csi(const char* params, char final_byte) {
     if (final_byte == 'B') { push(KEY_CODE_DOWN); return; }
     if (final_byte == 'C') { push(KEY_CODE_RIGHT); return; }
     if (final_byte == 'D') { push(KEY_CODE_LEFT); return; }
-    if (final_byte == 'H') { push(KEY_CODE_CTRL_L); return; } // home = redraw
-    if (final_byte == 'F') { return; }
+    if (final_byte == 'H') { push(KEY_CODE_HOME); return; }
+    if (final_byte == 'F') { push(KEY_CODE_END); return; }
 
     if (final_byte == '~') {
         // xterm: ESC [ <n> ~
@@ -62,10 +62,11 @@ static void handle_csi(const char* params, char final_byte) {
         for (int i = 0; params[i] >= '0' && params[i] <= '9'; i++) {
             n = n * 10 + (params[i] - '0');
         }
-        if (n == 1 || n == 7) { push(KEY_CODE_CTRL_L); return; } // home
+        if (n == 1 || n == 7) { push(KEY_CODE_HOME); return; }
         if (n == 5) { push(KEY_CODE_PAGE_UP); return; }
         if (n == 6) { push(KEY_CODE_PAGE_DOWN); return; }
-        if (n == 3) { push('\b'); return; }                      // delete
+        if (n == 3) { push(KEY_CODE_DELETE); return; }
+        if (n == 4 || n == 8) { push(KEY_CODE_END); return; }
         // 200/201 are bracketed-paste markers: swallow them
     }
 }
