@@ -42,6 +42,28 @@ serial-console input and a browser build of the OS.
   cycle / Factory reset and quick-command buttons.
 
 
+### v1.2.1 test build 3 (unreleased)
+
+- **Shell line editor.** Left/right/home/end/delete move and edit inside the
+  line. The arrow keys used to be inserted as characters, which is why the
+  prompt filled with junk after pressing them. Enter now runs the whole line
+  instead of truncating it at the cursor, and the buffer is cleared between
+  commands (the next line used to inherit the previous tail).
+- **Editor can be left again.** It compared esc against 27 while the driver
+  reports 0x88; both are accepted, and delete/home/end work there too.
+- **Keyboard.** Home/end mapped, delete is a delete (it was backspace).
+- **Mouse rewritten.** Datasheet-order 8042 bring-up (ports offline, drain,
+  validated config read, ports back), IntelliMouse probe for the wheel,
+  tolerant ack reads, packet resync, soft revive then full bring-up, and a
+  `cmd_phase` guard so the irq handler stops eating command acks. The pointer
+  is repainted when screen output overwrites it (it no longer vanishes after a
+  right click), it inverts the cell underneath instead of painting a block, and
+  slow movement accumulates instead of being dropped. `mouse on|off|reset|
+  speed 1..10`; the wheel scrolls the scrollback.
+- **Kernel.** VGA scroll/clear use `rep movsw`/`rep stosw` (~1.4x on the smoke
+  box), `Timer::micros()` for sub-millisecond timing, and `kbench` prints the
+  measured numbers (scroll, PMM alloc/free, heap ops).
+
 ### v1.2.1 test build 2 (unreleased)
 
 - **Package manager + repository.** `pkg update/avail/search/info/install/remove`
