@@ -72,6 +72,7 @@ private:
     static void cmd_panic(const char* args);
     static void cmd_hw();
     static void cmd_kbench();
+    static void cmd_less(const char* args);
     static void cmd_mouse(const char* args);
 
     // Network commands

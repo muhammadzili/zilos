@@ -219,6 +219,46 @@ extern "C" void kernel_main(uint32_t magic, multiboot_info* mbd) {
     VGA::println("net: apply");
     Commands::cmd_net("apply");
 
+    // No /network/config.txt (a live session, or a fresh disk the installer did
+    // not touch): ask dhcp, the way a linux install would, and keep the answer
+    // so pkg/net/dns work without running the installer first.
+    if (!VFS::get_file("network/config.txt") && RTL8139::is_available()) {
+        VGA::print("net: dhcp ");
+        if (DHCP::discover()) {
+            char buf[192];
+            int p = 0;
+            char tmp[16];
+            const char* head = "method=dhcp\nip=";
+            for (int i = 0; head[i] && p < 180; i++) buf[p++] = head[i];
+            ip_to_str(net_config.ip, tmp);
+            for (int i = 0; tmp[i] && p < 180; i++) buf[p++] = tmp[i];
+            const char* k = "\nsubnet=";
+            for (int i = 0; k[i] && p < 180; i++) buf[p++] = k[i];
+            ip_to_str(net_config.subnet, tmp);
+            for (int i = 0; tmp[i] && p < 180; i++) buf[p++] = tmp[i];
+            k = "\ngateway=";
+            for (int i = 0; k[i] && p < 180; i++) buf[p++] = k[i];
+            ip_to_str(net_config.gateway, tmp);
+            for (int i = 0; tmp[i] && p < 180; i++) buf[p++] = tmp[i];
+            k = "\ndns=";
+            for (int i = 0; k[i] && p < 180; i++) buf[p++] = k[i];
+            ip_to_str(net_config.dns, tmp);
+            for (int i = 0; tmp[i] && p < 180; i++) buf[p++] = tmp[i];
+            buf[p++] = '\n';
+            buf[p] = '\0';
+
+            if (!VFS::get_file("network")) VFS::create_file("network", true);
+            if (!VFS::get_file("network/config.txt")) VFS::create_file("network/config.txt", false);
+            VFS::write_file("network/config.txt", buf);
+
+            VGA::print("ok ");
+            VGA::println(tmp);   // tmp still holds the dns address, ip printed below
+            Log::add("dhcp autoconfig");
+        } else {
+            VGA::println("no answer");
+        }
+    }
+
     Memory::PMM::initialize(system_ram_mb * 1024, (uint32_t)&kernel_end + 0x1000);
 
     // the heap arena is a fixed physical window, make sure the kernel image

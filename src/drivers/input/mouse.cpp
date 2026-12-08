@@ -6,6 +6,8 @@
 #define MOUSE_TRACE 0
 
 static void trace(const char* what, uint32_t value) {
+    (void)what;
+    (void)value;
 #if MOUSE_TRACE
     if (!Serial::is_ready()) return;
     Serial::print("[mouse] ");

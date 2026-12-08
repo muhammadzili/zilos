@@ -175,6 +175,8 @@ void Commands::execute(const char* cmd, const char* args) {
         cmd_tasks();
     } else if (strcmp(cmd, "panic")) {
         cmd_panic(args);
+    } else if (strcmp(cmd, "less") || strcmp(cmd, "more")) {
+        cmd_less(args);
     } else if (strcmp(cmd, "kbench")) {
         cmd_kbench();
     } else if (strcmp(cmd, "hw")) {
@@ -203,7 +205,7 @@ void Commands::execute(const char* cmd, const char* args) {
 
 void Commands::cmd_help() {
     VGA::println("files   ls cat mkdir touch rm cp mv edit");
-    VGA::println("text    grep head tail wc man which");
+    VGA::println("text    grep head tail wc man which less");
     VGA::println("pkg     pkg update|avail|search|info|install|remove|repo");
     VGA::println("proc    ps tasks top kill");
     VGA::println("sys     free df hw sysinfo dmesg date uptime hostname cpu kbench");
@@ -1131,7 +1133,7 @@ static const char* const command_names[] = {
     "sleep", "sync", "ps", "top", "kill", "sysinfo", "vmstat", "debug",
     "rust", "bench", "crc",
     "grep", "head", "tail", "wc", "cp", "mv", "history", "man", "which",
-    "pkg", "tasks", "panic", "hw", "mouse", "run", "kbench",
+    "pkg", "tasks", "panic", "hw", "mouse", "run", "kbench", "less", "more",
     0
 };
 

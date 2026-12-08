@@ -504,6 +504,93 @@ bool Commands::run_script(const char* name, const char* args) {
     g_script_depth--;
     return true;
 }
+
+// -------------------------------------------------------------------- pager
+// less/more, the linux way: 23 lines a page, space/n for the next page, b/p
+// back, g/G for the ends, q or esc to quit. Lines are counted, not wrapped, so
+// a long line is cut like it would be on a terminal that does not wrap.
+void Commands::cmd_less(const char* args) {
+    char sub[64];
+    const char* rest = m_first(args, sub, sizeof(sub));
+    const char* name = sub[0] ? (rest && rest[0] ? rest : sub) : 0;
+    if (!name || !name[0]) {
+        VGA::println("usage: less <file>");
+        return;
+    }
+
+    VFile* f = VFS::get_file(name);
+    if (!f || f->is_dir) {
+        VGA::println("less: not found");
+        return;
+    }
+
+    // line starts, so paging backwards is cheap
+    static const int MAX_L = 256;
+    static uint32_t starts[MAX_L + 1];
+    int lines = 0;
+    starts[0] = 0;
+    for (size_t i = 0; i < f->size && lines < MAX_L; i++) {
+        if (f->content[i] == '\n') {
+            lines++;
+            starts[lines] = (uint32_t)(i + 1);
+        }
+    }
+    if (lines == 0 || starts[lines] < f->size) {
+        if (lines < MAX_L) {
+            lines++;
+            starts[lines] = (uint32_t)f->size;
+        }
+    }
+    if (lines == 0) {
+        VGA::println("less: empty file");
+        return;
+    }
+
+    const int PAGE = 22;      // one row stays for the prompt
+    int top = 0;
+
+    while (true) {
+        VGA::clear();
+
+        int printed = 0;
+        for (int l = top; l < lines && printed < PAGE; l++) {
+            size_t a = starts[l];
+            size_t b = (l + 1 <= lines) ? starts[l + 1] : f->size;
+            if (b > f->size) b = f->size;
+            size_t n = b > a ? b - a : 0;
+            if (n > 0 && f->content[b - 1] == '\n') n--;
+            for (size_t i = 0; i < n && i < 79; i++) VGA::putchar(f->content[a + i]);
+            VGA::println("");
+            printed++;
+        }
+
+        int last = top + printed;
+        VGA::print(f->name);
+        VGA::print(last >= lines ? "  end" : "  more");
+        VGA::print("  (space next   b back   g top   q quit)");
+        VGA::sync_cursor();
+
+        char c = Keyboard::wait_get_char();
+        if (c == 'q' || c == KEY_CODE_ESC || c == KEY_CODE_CTRL_C) break;
+        if (c == ' ' || c == 'n' || c == '\n' || c == KEY_CODE_DOWN) {
+            if (last < lines) top = last;
+        } else if (c == 'b' || c == 'p' || c == KEY_CODE_UP) {
+            top = top > PAGE ? top - PAGE : 0;
+        } else if (c == 'g' || c == KEY_CODE_HOME) {
+            top = 0;
+        } else if (c == 'G' || c == KEY_CODE_END) {
+            top = lines > PAGE ? lines - PAGE : 0;
+        } else if (c == KEY_CODE_PAGE_DOWN) {
+            int n = top + PAGE;
+            top = (n < lines) ? n : (lines > PAGE ? lines - PAGE : 0);
+        } else if (c == KEY_CODE_PAGE_UP) {
+            top = top > PAGE ? top - PAGE : 0;
+        }
+    }
+
+    VGA::clear();
+}
+
 // ------------------------------------------------------------------ kbench
 // Times the kernel's hot paths with the 100 Hz tick (sub-millisecond work is
 // repeated until it takes at least 20 ms, so the numbers are stable).

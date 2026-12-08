@@ -285,12 +285,7 @@ void Shell::handle_input(char c) {
         return;
     }
 
-    if (c == '\b') {
-        if (buffer_pos > 0) {
-            buffer_pos--;
-            VGA::putchar('\b');
-        }
-    } else if (c == '\n') {
+    if (c == '\n') {
         VGA::putchar('\n');
         execute_command();
         history_walk = 0;
@@ -331,6 +326,7 @@ void Shell::handle_input(char c) {
         // delete the character left of the cursor, not just the last one
         size_t len = 0;
         while (buffer[len]) len++;
+
         if (buffer_pos > 0) {
             if (buffer_pos == len) {
                 // plain delete at the end of the line: no redraw needed

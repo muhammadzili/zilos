@@ -63,7 +63,26 @@ static bool resolve_host(const char* host, uint8_t* server_ip) {
     return DNS::resolve(host, server_ip);
 }
 
-bool HTTP::get(const char* url, const char* save_filename) {
+// Content-Length, when the server sent one: the caller draws a real progress
+// bar with it instead of a made up animation. -1 means "unknown".
+static int parse_content_length(const char* buf, int len) {
+    for (int i = 0; i + 16 < len; i++) {
+        const char* p = buf + i;
+        if ((p[0] == 'C' || p[0] == 'c') && p[1] == 'o' && p[2] == 'n' && p[3] == 't' &&
+            p[4] == 'e' && p[5] == 'n' && p[6] == 't' && p[7] == '-' && p[8] == 'L' &&
+            p[9] == 'e' && p[10] == 'n' && p[11] == 'g' && p[12] == 't' && p[13] == 'h') {
+            int v = 0;
+            bool any = false;
+            for (int j = i + 14; j < len && buf[j] != '\r' && buf[j] != '\n'; j++) {
+                if (buf[j] >= '0' && buf[j] <= '9') { v = v * 10 + (buf[j] - '0'); any = true; }
+            }
+            if (any) return v;
+        }
+    }
+    return -1;
+}
+
+bool HTTP::get(const char* url, const char* save_filename, HttpProgress progress) {
     char host[128] = {0};
     char path[256] = {0};
     uint16_t port = 80;
@@ -87,6 +106,7 @@ bool HTTP::get(const char* url, const char* save_filename) {
 
     char ip_str[16];
     ip_to_str(server_ip, ip_str);
+    if (progress) progress(0, 0, -1);
     VGA::print("http: "); VGA::print(ip_str); VGA::println("");
 
     int conn = TCP::connect(server_ip, port);
@@ -94,6 +114,7 @@ bool HTTP::get(const char* url, const char* save_filename) {
         VGA::println("http: connect fail");
         return false;
     }
+    if (progress) progress(1, 0, -1);
 
     
 
@@ -117,9 +138,26 @@ bool HTTP::get(const char* url, const char* save_filename) {
     char response[8192];
     int total = 0;
     int received;
+    int expected_len = -1;
+    int header_end = -1;
 
     while ((received = TCP::receive(conn, response + total, 8192 - total - 1)) > 0) {
         total += received;
+        if (expected_len < 0) expected_len = parse_content_length(response, total);
+        if (header_end < 0) {
+            // progress is reported in body bytes, so the caller's bar lines up
+            // with content-length instead of running past 100%
+            for (int i = 0; i + 3 < total; i++) {
+                if (response[i] == '\r' && response[i+1] == '\n' &&
+                    response[i+2] == '\r' && response[i+3] == '\n') {
+                    header_end = i + 4;
+                    break;
+                }
+            }
+        }
+        int body_got = header_end > 0 ? total - header_end : 0;
+        if (body_got < 0) body_got = 0;
+        if (progress) progress(2, body_got, expected_len);
         if (total >= 8192 - 1) break;
     }
     response[total] = '\0';
@@ -158,6 +196,7 @@ bool HTTP::get(const char* url, const char* save_filename) {
     }
     buf[bi] = '\0';
 
+    if (progress) progress(3, body_len, expected_len);
     VGA::print("http: "); VGA::print(buf); VGA::print(" b -> ");
     VGA::println(save_filename);
 

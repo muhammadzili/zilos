@@ -42,6 +42,30 @@ serial-console input and a browser build of the OS.
   cycle / Factory reset and quick-command buttons.
 
 
+### v1.2.1 test build 4 (unreleased)
+
+- **Backspace actually deletes now.** A stale handler from the first line editor
+  was still ahead of the new one: it moved the cursor and erased the character
+  on screen but never removed it from the buffer, so the "deleted" text was
+  still part of the command (and the display no longer matched the line you
+  thought you had typed). Removed it; the editor path is the only one left.
+- **Package install shows progress.** The http client takes a callback and
+  reports dns/connect/body; `pkg install` draws a real bar fed by the bytes the
+  server sends (content-length), paced at the end so a 130 byte package is
+  visible, then prints the unpack/write/sync stages.
+- **DHCP at boot.** A live session (or a fresh disk) had no network at all
+  because nothing wrote /network/config.txt. The kernel now asks dhcp when a nic
+  is present and no config exists, and saves the lease, so `pkg` works without
+  running the installer.
+- **Pager.** `less` / `more`: 22 lines a page, space/n next, b/p back, g/G for
+  the ends, q or esc to quit, pageup/pagedown, source name plus `more`/`end` on
+  the last line.
+- **10 new packages** (24 total): netdiag, sysreport, pkgrefresh, benchall,
+  panictest, fixmouse (scripts) and linuxmap, cheatsheet, recovery, netdoc
+  (docs under /usr/share/doc).
+- scrollback is reachable from pageup/pagedown, shift+up/down and the mouse
+  wheel; cheatsheet documents it.
+
 ### v1.2.1 test build 3 (unreleased)
 
 - **try.hasuite.me**: the kernel runs in the browser now (qemu on a vps + noVNC

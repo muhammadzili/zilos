@@ -4,8 +4,111 @@
 #include "net/netutils.hpp"
 #include "user/net/http.hpp"
 #include "utils/version.hpp"
+#include "arch/i386/timer.hpp"
 
 namespace Pkg {
+
+
+// ---------------------------------------------------------------- progress
+// A real bar: the fill comes from the bytes the server actually sent (the
+// index size or Content-Length). While dns/connect are pending it shows a
+// spinner, and the last frames are paced so a 130 byte package on a fast link
+// does not finish before the line is even visible.
+static const int BAR_CELLS = 22;
+static int g_bar_drawn = -1;
+
+static void bar_stage(const char* text) {
+    VGA::putchar('\r');
+    VGA::print("  ");
+    VGA::print(text);
+    for (int i = 0; text[i]; i++) { }
+    g_bar_drawn = -1;
+}
+
+static void bar_bytes(int got, int expected, bool final) {
+    int cells = 0;
+    if (expected > 0) {
+        cells = (int)(((long)got * BAR_CELLS) / expected);
+        if (cells > BAR_CELLS) cells = BAR_CELLS;
+    }
+    if (!final && cells == g_bar_drawn) return;   // nothing changed, skip the redraw
+    g_bar_drawn = final ? -1 : cells;
+
+    char num[16];
+    VGA::putchar('\r');
+    VGA::print("  fetch [");
+    for (int i = 0; i < BAR_CELLS; i++) VGA::putchar(i < cells ? '#' : '.');
+    VGA::print("] ");
+    if (expected > 0) {
+        VGA::itoa((size_t)((cells * 100) / BAR_CELLS), num, 10);
+        VGA::print(num);
+        VGA::print("%  ");
+    }
+    VGA::itoa((size_t)got, num, 10);
+    VGA::print(num);
+    if (expected > 0) {
+        VGA::print("/");
+        VGA::itoa((size_t)expected, num, 10);
+        VGA::print(num);
+    }
+    VGA::print(" b");
+}
+
+static void bar_newline() {
+    VGA::println("");
+}
+
+// called from the http client while a download runs
+static void pkg_progress(int stage, int got, int expected) {
+    static int spin = 0;
+    switch (stage) {
+    case 0:
+        bar_stage("dns ...");
+        break;
+    case 1:
+        bar_stage("connect ok, waiting");
+        break;
+    case 2: {
+        // spinner until the first bytes arrive, then the bar
+        if (got <= 0) {
+            const char* frames = "|/-\\";
+            char text[24];
+            int n = 0;
+            const char* base = "receiving ";
+            for (int i = 0; base[i]; i++) text[n++] = base[i];
+            text[n++] = frames[spin++ & 3];
+            text[n] = '\0';
+            bar_stage(text);
+        } else {
+            bar_bytes(got, expected, false);
+        }
+        break;
+    }
+    case 3:
+        // pace the finish so the bar is actually seen
+        if (expected > 0) {
+            for (int pct = 0; pct <= BAR_CELLS; pct += 2) {
+                bar_bytes((expected * pct) / BAR_CELLS, expected, false);
+                Timer::sleep_ms(12);
+            }
+        } else {
+            bar_bytes(got, got, false);
+        }
+        bar_bytes(expected > 0 ? expected : got, expected > 0 ? expected : got, true);
+        bar_newline();
+        break;
+    }
+}
+
+static void stage_line(const char* what, const char* detail) {
+    VGA::print("  ");
+    VGA::print(what);
+    if (detail && detail[0]) {
+        VGA::print(" ");
+        VGA::print(detail);
+    }
+    VGA::println("");
+}
 
 static const char* DEFAULT_REPO = "http://pkg.hasuite.me/zilos";
 static const char* REPO_CONF = "/etc/pkg/repo.conf";
@@ -299,7 +402,7 @@ void update() {
         }
     }
 
-    if (!HTTP::get(url, INDEX_CACHE)) {
+    if (!HTTP::get(url, INDEX_CACHE, pkg_progress)) {
         VGA::println("pkg: update failed");
         char old[4096];
         if (read_text_file("/var/cache/pkg/index.txt.bak", old, sizeof(old)) && old[0]) {
@@ -524,12 +627,14 @@ bool install(const char* name) {
     }
     url[n] = '\0';
 
-    VGA::print("pkg: get ");
-    VGA::println(url);
+    VGA::print("pkg: install ");
+    VGA::print(e.name);
+    VGA::print(" ");
+    VGA::println(e.version);
 
     const char* tmp = "/tmp/pkg.download";
     if (!VFS::get_file(tmp)) VFS::create_file(tmp, false);
-    if (!HTTP::get(url, tmp)) {
+    if (!HTTP::get(url, tmp, pkg_progress)) {
         VGA::println("pkg: download failed");
         return false;
     }
@@ -558,6 +663,8 @@ bool install(const char* name) {
     }
     const char* payload = sep + 3;
     while (*payload == '\r' || *payload == '\n') payload++;
+
+    stage_line("unpack", "zpkg ok");
 
     char type[12] = "script";
     char desc[64] = "";
@@ -597,17 +704,20 @@ bool install(const char* name) {
             return false;
         }
         scpy(files, path, sizeof(files));
+        stage_line("write", path);
     } else if (seq(type, "files")) {
         if (!install_files(payload, files, sizeof(files))) {
             VGA::println("pkg: install failed");
             return false;
         }
+        stage_line("write", files);
     } else {
         VGA::println("pkg: unknown type");
         return false;
     }
 
     db_put(e.name, e.version, files);
+    stage_line("sync", "vfs -> disk");
     VFS::save_to_disk();
 
     VGA::print("pkg: installed ");
@@ -618,6 +728,7 @@ bool install(const char* name) {
         VGA::print(" - ");
         VGA::print(desc);
     }
+    VGA::println("");
     VGA::println("");
     return true;
 }
